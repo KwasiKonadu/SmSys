@@ -1,0 +1,2957 @@
+// Conventions: docs/architecture/database.md
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// Where an approved school is in its life. A school only exists once its
+/// registration is approved (the earlier stages live on `SchoolRegistration`),
+/// so there is no "pending" value. APPROVED, SETUP_IN_PROGRESS and OPERATIONAL
+/// allow access for members; SUSPENDED does not.
+enum SchoolStatus {
+  APPROVED
+  SETUP_IN_PROGRESS
+  OPERATIONAL
+  SUSPENDED
+
+  @@map("school_status")
+}
+
+/// Tenant root. School-owned models reference it through `schoolId`.
+model School {
+  id                         String        @id @default(uuid(7)) @db.Uuid
+  name                       String
+  /// The school's address in the web app: /<slug>/login. Not a secret and grants nothing.
+  slug                       String        @unique @default(dbgenerated("('school-'::text || substr(replace((gen_random_uuid())::text, '-'::text, ''::text), 1, 12))"))
+  status                     SchoolStatus  @default(APPROVED)
+  /// The status to return to on reactivation, set while SUSPENDED.
+  statusBeforeSuspension     SchoolStatus? @map("status_before_suspension")
+  statusReason               String?       @map("status_reason")
+  statusChangedAt            DateTime      @default(now()) @map("status_changed_at") @db.Timestamptz(3)
+  /// Set when the invited primary administrator accepts, or at approval when
+  /// the registrant is appointed.
+  primaryAdministratorUserId String?       @map("primary_administrator_user_id") @db.Uuid
+  createdAt                  DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt                  DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  memberships  SchoolMembership[]
+  roles        SchoolRole[]
+  registration SchoolRegistration?
+  invitations  SchoolInvitation[]
+  auditEvents  AuditEvent[]
+
+  profile                  SchoolProfile?
+  academicYears            AcademicYear[]
+  academicPeriods          AcademicPeriod[]
+  structureKinds           StructureKind[]
+  structureUnits           StructureUnit[]
+  structureLinks           StructureUnitLink[]
+  subjectCategories        SubjectCategory[]
+  subjects                 Subject[]
+  subjectOfferings         SubjectOffering[]
+  staff                    Staff[]
+  staffDesignations        StaffDesignation[]
+  staffDepartments         StaffDepartment[]
+  staffDepartmentMembers   StaffDepartmentMember[]
+  staffDocuments           StaffDocument[]
+  teachingAssignments      TeachingAssignment[]
+  people                   Person[]
+  students                 Student[]
+  studentGuardians         StudentGuardian[]
+  studentDocuments         StudentDocument[]
+  enrollments              Enrollment[]
+  progressionBatches       ProgressionBatch[]
+  enrollmentTransitions    EnrollmentTransition[]
+  feeConfigurations        FeeConfiguration[]
+  feeConfigurationUnits    FeeConfigurationUnit[]
+  feePaymentMethods        FeePaymentMethod[]
+  feeAssignments           FeeAssignment[]
+  feeAssignmentCorrections FeeAssignmentCorrection[]
+  feePayments              FeePayment[]
+  feePaymentReversals      FeePaymentReversal[]
+  feeReceipts              FeeReceipt[]
+  feeReceiptCounters       FeeReceiptCounter[]
+  attendanceSettings       AttendanceSettings?
+  attendanceStatuses       AttendanceStatus[]
+  attendanceSessions       AttendanceSession[]
+  attendanceClosures       AttendanceClosure[]
+  attendanceRegisters      AttendanceRegister[]
+  attendanceEntries        AttendanceEntry[]
+  attendanceCorrections    AttendanceCorrection[]
+  attendanceReopenings     AttendanceReopening[]
+  assessmentCategories     AssessmentCategory[]
+  gradingSystems           GradingSystem[]
+  gradingVersions          GradingVersion[]
+  gradeBands               GradeBand[]
+  examinations             Examination[]
+  examinationUnits         ExaminationUnit[]
+  examinationSubjects      ExaminationSubject[]
+  examComponents           ExamComponent[]
+  examComponentSubjects    ExamComponentSubject[]
+  examScores               ExamScore[]
+  examResults              ExamResult[]
+  examOverallResults       ExamOverallResult[]
+  examResultCorrections    ExamResultCorrection[]
+  notificationEvents       NotificationEvent[]
+  notificationRules        NotificationRule[]
+  notificationGroups       NotificationRecipientGroup[]
+  notificationGroupMembers NotificationGroupMember[]
+  notificationTemplates    NotificationTemplate[]
+  notifications            Notification[]
+  contactPreferences       ContactPreference[]
+  contactPreferenceChanges ContactPreferenceChange[]
+  unsubscribeLinks         UnsubscribeLink[]
+  notificationPreferences  NotificationPreference[]
+  importJobs               ImportJob[]
+  importTemplates          ImportMappingTemplate[]
+  exportJobs               ExportJob[]
+
+  adminTransfers PrimaryAdminTransfer[]
+
+  @@index([status])
+  @@map("schools")
+}
+
+// ---------------------------------------------------------------------------
+// Identity and access control. Design notes: docs/architecture/identity-and-access.md
+// ---------------------------------------------------------------------------
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  DEACTIVATED
+
+  @@map("user_status")
+}
+
+enum MembershipStatus {
+  ACTIVE
+  SUSPENDED
+  ENDED
+
+  @@map("membership_status")
+}
+
+enum SessionRevocationReason {
+  LOGOUT
+  REPLACED
+  ACCOUNT_STATUS
+  ADMIN
+  PASSWORD_RESET
+  EMAIL_CHANGED
+
+  @@map("session_revocation_reason")
+}
+
+enum AuditEventType {
+  LOGIN_SUCCEEDED
+  LOGIN_FAILED
+  /// Stands for attempts that were refused without being checked and were not
+  /// individually recorded. Carries a count.
+  LOGIN_ATTEMPTS_SUPPRESSED
+  LOGOUT
+  SESSIONS_REVOKED
+  ACCOUNT_STATUS_CHANGED
+  ACCOUNT_CREATED
+  REGISTRATION_CREATED
+  /// A change to registration details after the first draft.
+  REGISTRATION_UPDATED
+  REGISTRATION_SUBMITTED
+  REGISTRATION_REVIEW_STARTED
+  REGISTRATION_IDENTIFIER_VERIFIED
+  REGISTRATION_RETURNED
+  REGISTRATION_APPROVED
+  REGISTRATION_REJECTED
+  DOCUMENT_UPLOADED
+  DOCUMENT_REVIEWED
+  DOCUMENT_REMOVED
+  PRIMARY_ADMIN_APPOINTED
+  PRIMARY_ADMIN_ACCEPTED
+  SCHOOL_MEMBERSHIP_CHANGED
+  SCHOOL_STATUS_CHANGED
+  /// School settings or branding changed. Metadata lists the changed fields with old and new values.
+  SCHOOL_PROFILE_UPDATED
+  /// Academic year created, edited, moved between states or deleted (`metadata.action`).
+  ACADEMIC_YEAR_CHANGED
+  ACADEMIC_PERIOD_CHANGED
+  /// Structure kinds, units and the links between units.
+  STRUCTURE_CHANGED
+  /// Subjects, subject categories and subject offerings.
+  SUBJECT_CHANGED
+  /// Staff records: created, updated, status changed, archived, photo, account linked or unlinked, exported (`metadata.action`).
+  STAFF_CHANGED
+  /// Departments, designations and staff membership of departments.
+  STAFF_DEPARTMENT_CHANGED
+  STAFF_DOCUMENT_CHANGED
+  /// Teaching assignments created, changed or ended.
+  TEACHING_ASSIGNMENT_CHANGED
+  /// Student records: created, updated, status changed, archived, photo, deleted, exported (`metadata.action`).
+  STUDENT_CHANGED
+  /// Guardian relationships and the guardian's own details.
+  STUDENT_GUARDIAN_CHANGED
+  STUDENT_DOCUMENT_CHANGED
+  /// Enrolments and changes of placement.
+  STUDENT_ENROLLMENT_CHANGED
+  /// A bulk progression operation (one event per operation).
+  STUDENT_PROGRESSION
+  FEE_CONFIGURATION_CHANGED
+  FEE_ASSIGNMENT_CHANGED
+  FEE_PAYMENT_RECORDED
+  FEE_RECEIPT_ISSUED
+  FEE_PAYMENT_REVERSED
+  FEE_EXPORTED
+  ATTENDANCE_CONFIGURATION_CHANGED
+  ATTENDANCE_REGISTER_CREATED
+  ATTENDANCE_MARKED
+  ATTENDANCE_REGISTER_SUBMITTED
+  ATTENDANCE_CORRECTED
+  ATTENDANCE_REGISTER_REOPENED
+  ATTENDANCE_EXPORTED
+  EXAM_CONFIGURATION_CHANGED
+  GRADING_CONFIGURATION_CHANGED
+  EXAM_SCORES_ENTERED
+  EXAM_RESULTS_CALCULATED
+  EXAM_RESULTS_REVIEWED
+  EXAM_RESULTS_APPROVED
+  EXAM_RESULTS_FINALIZED
+  EXAM_RESULT_CORRECTED
+  EXAM_EXPORTED
+  NOTIFICATION_CONFIGURATION_CHANGED
+  NOTIFICATION_TEMPLATE_CHANGED
+  NOTIFICATION_RULE_CHANGED
+  NOTIFICATION_PREFERENCE_CHANGED
+  NOTIFICATION_DELIVERY_RETRIED
+  PUSH_SUBSCRIPTION_CHANGED
+  IMPORT_UPLOADED
+  IMPORT_MAPPING_CHANGED
+  IMPORT_VALIDATED
+  IMPORT_APPROVED
+  IMPORT_PROCESSED
+  IMPORT_CANCELLED
+  IMPORT_FILE_DOWNLOADED
+  IMPORT_TEMPLATE_CHANGED
+  EXPORT_REQUESTED
+  EXPORT_GENERATED
+  EXPORT_DOWNLOADED
+  REPORT_VIEWED
+  PASSWORD_RESET_REQUESTED
+  PASSWORD_RESET_COMPLETED
+  EMAIL_VERIFICATION_REQUESTED
+  EMAIL_VERIFIED
+  EMAIL_CHANGED
+  ADMIN_TRANSFER_INITIATED
+  ADMIN_TRANSFER_ACCEPTED
+  ADMIN_TRANSFER_DECLINED
+  ADMIN_TRANSFER_CANCELLED
+  ADMIN_TRANSFER_EXPIRED
+  DOCUMENT_DOWNLOADED
+  PLATFORM_ADMIN_BOOTSTRAPPED
+
+  @@map("audit_event_type")
+}
+
+/// A person who can sign in. Platform-level: not owned by any school, and not a
+/// staff or student record. `email` is stored trimmed and lower-cased; the
+/// migration adds a CHECK constraint that enforces it.
+model User {
+  id              String     @id @default(uuid(7)) @db.Uuid
+  fullName        String     @map("full_name")
+  email           String     @unique
+  passwordHash    String     @map("password_hash")
+  status          UserStatus @default(ACTIVE)
+  /// The email address is verified when this is set.
+  emailVerifiedAt DateTime?  @map("email_verified_at") @db.Timestamptz(3)
+  lastLoginAt     DateTime?  @map("last_login_at") @db.Timestamptz(3)
+  createdAt       DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  memberships             SchoolMembership[]
+  sessions                Session[]
+  loginFailures           LoginFailure[]
+  platformRoleAssignments PlatformRoleAssignment[]
+  auditEventsAbout        AuditEvent[]             @relation("AuditSubject")
+  auditEventsBy           AuditEvent[]             @relation("AuditActor")
+  enrollmentTransitions   EnrollmentTransition[]   @relation("TransitionBy")
+  progressionBatches      ProgressionBatch[]       @relation("BatchBy")
+  feePaymentsRecorded     FeePayment[]             @relation("FeeRecordedBy")
+  feePaymentsReversed     FeePaymentReversal[]     @relation("FeeReversedBy")
+  registrations           SchoolRegistration[]     @relation("Registrant")
+  notifications           Notification[]
+  notificationPreferences NotificationPreference[]
+  pushSubscriptions       PushSubscription[]
+
+  accountTokens           AccountToken[]
+  adminTransfersReceived  PrimaryAdminTransfer[]   @relation("TransferTo")
+  adminTransfersStarted   PrimaryAdminTransfer[]   @relation("TransferBy")
+
+  @@map("users")
+}
+
+/// A failed (or in-progress) sign-in attempt for an existing account, used to
+/// decide lockouts. Short-lived: pruned after the lockout window. An attempt is
+/// recorded before its password is checked and removed again if it succeeds, so
+/// parallel attempts cannot exceed the limits. Platform-level.
+model LoginFailure {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  userId        String   @map("user_id") @db.Uuid
+  /// Normalised client address (IPv6 reduced to its /64).
+  clientAddress String   @map("client_address")
+  occurredAt    DateTime @default(now()) @map("occurred_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, clientAddress, occurredAt])
+  @@index([userId, occurredAt])
+  @@index([occurredAt])
+  @@map("login_failures")
+}
+
+/// Server-side session. Only a hash of the cookie value is stored.
+model Session {
+  id               String                   @id @default(uuid(7)) @db.Uuid
+  tokenHash        String                   @unique @map("token_hash")
+  userId           String                   @map("user_id") @db.Uuid
+  createdAt        DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastSeenAt       DateTime                 @default(now()) @map("last_seen_at") @db.Timestamptz(3)
+  /// Absolute expiry, whatever the activity.
+  expiresAt        DateTime                 @map("expires_at") @db.Timestamptz(3)
+  revokedAt        DateTime?                @map("revoked_at") @db.Timestamptz(3)
+  revocationReason SessionRevocationReason? @map("revocation_reason")
+  ipAddress        String?                  @map("ip_address")
+  userAgent        String?                  @map("user_agent")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+/// Connects a user to a school. Access to a school requires an ACTIVE membership.
+model SchoolMembership {
+  id        String           @id @default(uuid(7)) @db.Uuid
+  userId    String           @map("user_id") @db.Uuid
+  schoolId  String           @map("school_id") @db.Uuid
+  status    MembershipStatus @default(ACTIVE)
+  /// Access to the school waits for a verified email address. False only for memberships that existed before
+  /// verification was enforced, so that nobody already working was locked out.
+  requiresVerifiedEmail Boolean  @default(true) @map("requires_verified_email")
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Restrict)
+  school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+
+  roleAssignments    SchoolRoleAssignment[]
+  staffProfiles      Staff[]
+  notificationGroups NotificationGroupMember[]
+
+  adminTransfers     PrimaryAdminTransfer[]
+
+  @@unique([userId, schoolId])
+  // Target of composite foreign keys, so that dependants cannot cross schools.
+  @@unique([schoolId, id])
+  @@index([schoolId])
+  @@map("school_memberships")
+}
+
+/// A role that applies across the platform. Platform-level, so no schoolId.
+model PlatformRole {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  key       String   @unique
+  name      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  permissions PlatformRolePermission[]
+  assignments PlatformRoleAssignment[]
+
+  @@map("platform_roles")
+}
+
+/// `permission` is a key from the application's permission catalog.
+model PlatformRolePermission {
+  platformRoleId String @map("platform_role_id") @db.Uuid
+  permission     String
+
+  platformRole PlatformRole @relation(fields: [platformRoleId], references: [id], onDelete: Cascade)
+
+  @@id([platformRoleId, permission])
+  @@map("platform_role_permissions")
+}
+
+model PlatformRoleAssignment {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  platformRoleId String   @map("platform_role_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+  platformRole PlatformRole @relation(fields: [platformRoleId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, platformRoleId])
+  @@index([platformRoleId])
+  @@map("platform_role_assignments")
+}
+
+/// A role defined by one school. School-owned.
+model SchoolRole {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  schoolId  String   @map("school_id") @db.Uuid
+  key       String
+  name      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+
+  permissions SchoolRolePermission[]
+  assignments SchoolRoleAssignment[]
+
+  @@unique([schoolId, key])
+  @@unique([schoolId, id])
+  @@map("school_roles")
+}
+
+model SchoolRolePermission {
+  schoolId     String @map("school_id") @db.Uuid
+  schoolRoleId String @map("school_role_id") @db.Uuid
+  permission   String
+
+  schoolRole SchoolRole @relation(fields: [schoolId, schoolRoleId], references: [schoolId, id], onDelete: Cascade)
+
+  @@id([schoolRoleId, permission])
+  @@index([schoolId])
+  @@map("school_role_permissions")
+}
+
+/// Gives a membership a role. Both composite foreign keys include `schoolId`, so
+/// the database rejects a role from one school on a membership of another.
+model SchoolRoleAssignment {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  schoolId     String   @map("school_id") @db.Uuid
+  membershipId String   @map("membership_id") @db.Uuid
+  schoolRoleId String   @map("school_role_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  membership SchoolMembership @relation(fields: [schoolId, membershipId], references: [schoolId, id], onDelete: Restrict)
+  schoolRole SchoolRole       @relation(fields: [schoolId, schoolRoleId], references: [schoolId, id], onDelete: Restrict)
+
+  @@unique([membershipId, schoolRoleId])
+  @@index([schoolId])
+  @@index([schoolRoleId])
+  @@map("school_role_assignments")
+}
+
+/// Append-only security log. The runtime role may only INSERT and SELECT.
+model AuditEvent {
+  id             String         @id @default(uuid(7)) @db.Uuid
+  type           AuditEventType
+  occurredAt     DateTime       @default(now()) @map("occurred_at") @db.Timestamptz(3)
+  /// The account the event is about, when known.
+  userId         String?        @map("user_id") @db.Uuid
+  /// The account that made the change, when it was not the subject.
+  actorUserId    String?        @map("actor_user_id") @db.Uuid
+  metadata       Json?
+  /// The registration or school the event concerns, for history views.
+  registrationId String?        @map("registration_id") @db.Uuid
+  schoolId       String?        @map("school_id") @db.Uuid
+
+  registration SchoolRegistration? @relation(fields: [registrationId], references: [id], onDelete: Restrict)
+  school       School?             @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  user         User?               @relation("AuditSubject", fields: [userId], references: [id], onDelete: Restrict)
+  actor        User?               @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([userId, occurredAt])
+  @@index([registrationId, occurredAt])
+  @@index([schoolId, occurredAt])
+  @@index([occurredAt])
+  @@map("audit_events")
+}
+
+// ---------------------------------------------------------------------------
+// School onboarding. Design notes: docs/architecture/school-onboarding.md
+// ---------------------------------------------------------------------------
+
+enum RegistrationStatus {
+  /// Being written by the registrant (or a platform administrator).
+  DRAFT
+  /// Sent for verification; waiting for a platform reviewer.
+  SUBMITTED
+  /// A platform reviewer has taken it.
+  IN_REVIEW
+  /// Sent back for correction; editable again, then resubmitted.
+  RETURNED
+  APPROVED
+  REJECTED
+
+  @@map("registration_status")
+}
+
+enum SubmissionOutcome {
+  PENDING
+  RETURNED
+  APPROVED
+  REJECTED
+
+  @@map("submission_outcome")
+}
+
+enum VerificationStatus {
+  UNVERIFIED
+  VERIFIED
+  REJECTED
+
+  @@map("verification_status")
+}
+
+enum DocumentReviewStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+
+  @@map("document_review_status")
+}
+
+/// An application to register a school. Becomes a `School` on approval. Type,
+/// ownership, country and identifier schemes are keys checked against the
+/// catalogue in code, not database enums, so new countries and kinds of school
+/// need no migration.
+model SchoolRegistration {
+  id     String             @id @default(uuid(7)) @db.Uuid
+  status RegistrationStatus @default(DRAFT)
+
+  /// The account that registered it. Null when a platform administrator
+  /// created it on someone's behalf.
+  registrantUserId  String? @map("registrant_user_id") @db.Uuid
+  createdByUserId   String  @map("created_by_user_id") @db.Uuid
+  createdByPlatform Boolean @default(false) @map("created_by_platform")
+
+  // School identity
+  name               String?
+  /// Lower-cased, punctuation-free name used to detect duplicates.
+  nameKey            String? @map("name_key")
+  schoolType         String? @map("school_type")
+  ownershipType      String? @map("ownership_type")
+  /// ISO 3166-1 alpha-2.
+  countryCode        String  @default("GH") @map("country_code")
+  yearEstablished    Int?    @map("year_established")
+  estimatedEnrolment Int?    @map("estimated_enrolment")
+  website            String?
+
+  // Location and contact
+  region         String?
+  district       String?
+  town           String?
+  addressLine    String? @map("address_line")
+  /// A national location code, for example a Ghana Post digital address.
+  digitalAddress String? @map("digital_address")
+  schoolEmail    String? @map("school_email")
+  schoolPhone    String? @map("school_phone")
+
+  // The person submitting
+  registrantName  String? @map("registrant_name")
+  registrantEmail String? @map("registrant_email")
+  registrantPhone String? @map("registrant_phone")
+  registrantRole  String? @map("registrant_role")
+
+  // Provisional primary administrator; confirmed or replaced at approval.
+  adminName  String? @map("admin_name")
+  adminEmail String? @map("admin_email")
+  adminPhone String? @map("admin_phone")
+
+  /// Why the school has no regulator-issued identifier, when it has none.
+  noIdentifierReason String? @map("no_identifier_reason")
+
+  /// Set when a reviewer takes it.
+  reviewerUserId String?   @map("reviewer_user_id") @db.Uuid
+  submittedAt    DateTime? @map("submitted_at") @db.Timestamptz(3)
+  decidedAt      DateTime? @map("decided_at") @db.Timestamptz(3)
+  /// The reason given with the latest return, rejection or approval note.
+  decisionReason String?   @map("decision_reason")
+  /// `registrantUserId:country:nameKey` while not rejected, so one registrant
+  /// cannot hold two live registrations of the same school. Null otherwise.
+  liveKey        String?   @unique @map("live_key")
+  /// Set when approved.
+  schoolId       String?   @unique @map("school_id") @db.Uuid
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  registrant User?   @relation("Registrant", fields: [registrantUserId], references: [id], onDelete: Restrict)
+  school     School? @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+
+  identifiers RegistrationIdentifier[]
+  documents   RegistrationDocument[]
+  submissions RegistrationSubmission[]
+  auditEvents AuditEvent[]
+
+  @@index([status, submittedAt])
+  @@index([registrantUserId])
+  @@index([nameKey, countryCode])
+  @@map("school_registrations")
+}
+
+/// A registration identifier such as a regulator-issued number. `scheme`
+/// names the issuer, for example `gh.ges` (a key from the catalogue in code),
+/// so other countries add schemes without a migration. The value is unique per
+/// scheme while the registration is live (migration adds the partial index);
+/// it is released when the registration is rejected.
+model RegistrationIdentifier {
+  id               String             @id @default(uuid(7)) @db.Uuid
+  registrationId   String             @map("registration_id") @db.Uuid
+  scheme           String
+  value            String
+  /// Upper-cased, whitespace- and punctuation-free form used for uniqueness.
+  valueKey         String             @map("value_key")
+  /// `scheme:valueKey` while the registration is live, null once released.
+  /// Unique, so two live registrations cannot claim the same identifier.
+  liveKey          String?            @unique @map("live_key")
+  status           VerificationStatus @default(UNVERIFIED)
+  verifiedByUserId String?            @map("verified_by_user_id") @db.Uuid
+  verifiedAt       DateTime?          @map("verified_at") @db.Timestamptz(3)
+  note             String?
+  releasedAt       DateTime?          @map("released_at") @db.Timestamptz(3)
+  createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  registration SchoolRegistration @relation(fields: [registrationId], references: [id], onDelete: Restrict)
+
+  @@unique([registrationId, scheme])
+  @@map("registration_identifiers")
+}
+
+/// A document supporting a registration. Immutable once uploaded: a
+/// replacement is a new row, and removal sets `removedAt`. The bytes are kept
+/// in PostgreSQL behind `RegistrationDocumentsService`, which is the only
+/// place to change if they move to object storage.
+model RegistrationDocument {
+  id               String               @id @default(uuid(7)) @db.Uuid
+  registrationId   String               @map("registration_id") @db.Uuid
+  type             String
+  fileName         String               @map("file_name")
+  contentType      String               @map("content_type")
+  sizeBytes        Int                  @map("size_bytes")
+  sha256           String
+  /// Where the contents are in object storage. The bytes are not in this database.
+  storageKey       String               @unique @map("storage_key")
+  uploadedByUserId String               @map("uploaded_by_user_id") @db.Uuid
+  uploadedAt       DateTime             @default(now()) @map("uploaded_at") @db.Timestamptz(3)
+  reviewStatus     DocumentReviewStatus @default(PENDING) @map("review_status")
+  reviewedByUserId String?              @map("reviewed_by_user_id") @db.Uuid
+  reviewedAt       DateTime?            @map("reviewed_at") @db.Timestamptz(3)
+  reviewNote       String?              @map("review_note")
+  removedAt        DateTime?            @map("removed_at") @db.Timestamptz(3)
+
+  registration SchoolRegistration @relation(fields: [registrationId], references: [id], onDelete: Restrict)
+
+  @@index([registrationId, uploadedAt])
+  @@map("registration_documents")
+}
+
+/// One round of review. Each submission or resubmission stores what was
+/// submitted and how it ended, so the history of a registration survives
+/// corrections.
+model RegistrationSubmission {
+  id                String            @id @default(uuid(7)) @db.Uuid
+  registrationId    String            @map("registration_id") @db.Uuid
+  number            Int
+  submittedByUserId String            @map("submitted_by_user_id") @db.Uuid
+  submittedAt       DateTime          @default(now()) @map("submitted_at") @db.Timestamptz(3)
+  /// The registration details and document list as submitted.
+  snapshot          Json
+  outcome           SubmissionOutcome @default(PENDING)
+  decidedByUserId   String?           @map("decided_by_user_id") @db.Uuid
+  decidedAt         DateTime?         @map("decided_at") @db.Timestamptz(3)
+  decisionReason    String?           @map("decision_reason")
+
+  registration SchoolRegistration @relation(fields: [registrationId], references: [id], onDelete: Restrict)
+
+  @@unique([registrationId, number])
+  @@map("registration_submissions")
+}
+
+/// An invitation to take up a school role (for now, only the primary
+/// administrator) by someone who may not have an account yet. The plaintext
+/// token is shown once to the platform administrator and only its hash is
+/// stored. It proves the holder received it from the platform, which is what
+/// ties the role to a person rather than to whoever registered the email first.
+model SchoolInvitation {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  schoolId         String    @map("school_id") @db.Uuid
+  email            String
+  fullName         String    @map("full_name")
+  schoolRoleId     String    @map("school_role_id") @db.Uuid
+  tokenHash        String    @unique @map("token_hash")
+  expiresAt        DateTime  @map("expires_at") @db.Timestamptz(3)
+  invitedByUserId  String    @map("invited_by_user_id") @db.Uuid
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  acceptedAt       DateTime? @map("accepted_at") @db.Timestamptz(3)
+  acceptedByUserId String?   @map("accepted_by_user_id") @db.Uuid
+  revokedAt        DateTime? @map("revoked_at") @db.Timestamptz(3)
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+
+  @@index([schoolId])
+  @@map("school_invitations")
+}
+
+// ---------------------------------------------------------------------------
+// School configuration and academic structure. Design notes:
+// docs/architecture/school-configuration.md
+//
+// Every table carries `school_id`, and every reference between them is a
+// composite foreign key including it, so the database itself refuses a row of
+// one school pointing at a row of another.
+// ---------------------------------------------------------------------------
+
+enum AcademicYearStatus {
+  DRAFT
+  UPCOMING
+  ACTIVE
+  COMPLETED
+  ARCHIVED
+
+  @@map("academic_year_status")
+}
+
+enum SubjectStatus {
+  ACTIVE
+  INACTIVE
+
+  @@map("subject_status")
+}
+
+enum UnitStatus {
+  ACTIVE
+  ARCHIVED
+
+  @@map("unit_status")
+}
+
+enum OfferingRequirement {
+  COMPULSORY
+  ELECTIVE
+
+  @@map("offering_requirement")
+}
+
+/// The school's own settings, one row per school. School identity (the
+/// registered name, status, identifiers) stays on `School` and the registration
+/// and is not editable here. Created when the school is approved, seeded from
+/// the registration, and counted as complete once an administrator confirms it.
+model SchoolProfile {
+  schoolId String @id @map("school_id") @db.Uuid
+
+  /// The name used day to day, when it differs from the registered name.
+  shortName String? @map("short_name")
+  motto     String?
+
+  // Official contact and location, seeded from the registration.
+  officialEmail  String? @map("official_email")
+  officialPhone  String? @map("official_phone")
+  website        String?
+  countryCode    String  @default("GH") @map("country_code")
+  region         String?
+  district       String?
+  town           String?
+  addressLine    String? @map("address_line")
+  digitalAddress String? @map("digital_address")
+
+  // Regional settings.
+  timeZone     String @default("Africa/Accra") @map("time_zone")
+  currencyCode String @default("GHS") @map("currency_code")
+  locale       String @default("en-GH")
+  dateFormat   String @default("DD/MM/YYYY") @map("date_format")
+
+  // Operational preferences.
+  /// ISO weekday, 1 (Monday) to 7 (Sunday).
+  weekStartsOn          Int     @default(1) @map("week_starts_on")
+  workingDays           Int[]   @default([1, 2, 3, 4, 5]) @map("working_days")
+  /// Whether academic years are divided into periods (terms, semesters, ...).
+  usesAcademicPeriods   Boolean @default(true) @map("uses_academic_periods")
+  /// Whether academic years may overlap in time, and several be active together.
+  allowOverlappingYears Boolean @default(false) @map("allow_overlapping_years")
+  /// How new academic years are named by default: SPAN ("2025/2026"), START ("2025") or CUSTOM.
+  yearNaming            String  @default("SPAN") @map("year_naming")
+
+  // Branding. The logo's bytes are in object storage; see SchoolLogoService.
+  primaryColor    String?   @map("primary_color")
+  logoStorageKey  String?   @unique @map("logo_storage_key")
+  logoContentType String?   @map("logo_content_type")
+  logoSizeBytes   Int?      @map("logo_size_bytes")
+  logoSha256      String?   @map("logo_sha256")
+  logoUpdatedAt   DateTime? @map("logo_updated_at") @db.Timestamptz(3)
+
+  /// Set when an administrator saves the settings, confirming the seeded values.
+  confirmedAt       DateTime? @map("confirmed_at") @db.Timestamptz(3)
+  confirmedByUserId String?   @map("confirmed_by_user_id") @db.Uuid
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+
+  @@map("school_profiles")
+}
+
+model AcademicYear {
+  id              String             @id @default(uuid(7)) @db.Uuid
+  schoolId        String             @map("school_id") @db.Uuid
+  name            String
+  nameKey         String             @map("name_key")
+  status          AcademicYearStatus @default(DRAFT)
+  /// Calendar dates, without a time or time zone.
+  startDate       DateTime           @map("start_date") @db.Date
+  endDate         DateTime           @map("end_date") @db.Date
+  activatedAt     DateTime?          @map("activated_at") @db.Timestamptz(3)
+  completedAt     DateTime?          @map("completed_at") @db.Timestamptz(3)
+  archivedAt      DateTime?          @map("archived_at") @db.Timestamptz(3)
+  createdByUserId String?            @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  school              School               @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  periods             AcademicPeriod[]
+  units               StructureUnit[]
+  teaching            TeachingAssignment[]
+  enrollments         Enrollment[]
+  batchesFrom         ProgressionBatch[]   @relation("BatchSourceYear")
+  batchesTo           ProgressionBatch[]   @relation("BatchTargetYear")
+  feeConfigurations   FeeConfiguration[]
+  attendanceRegisters AttendanceRegister[]
+  examinations        Examination[]
+  examScores          ExamScore[]
+  examResults         ExamResult[]
+
+  @@unique([schoolId, id])
+  @@unique([schoolId, nameKey])
+  @@index([schoolId, status])
+  @@map("academic_years")
+}
+
+model AcademicPeriod {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  schoolId       String   @map("school_id") @db.Uuid
+  academicYearId String   @map("academic_year_id") @db.Uuid
+  name           String
+  nameKey        String   @map("name_key")
+  startDate      DateTime @map("start_date") @db.Date
+  endDate        DateTime @map("end_date") @db.Date
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  school       School        @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  academicYear AcademicYear  @relation(fields: [schoolId, academicYearId], references: [schoolId, id], onDelete: Cascade)
+  examinations Examination[]
+
+  @@unique([schoolId, id])
+  @@unique([academicYearId, nameKey])
+  /// Lets an examination name a period and its year together, so the two cannot disagree.
+  @@unique([schoolId, id, academicYearId])
+  @@index([schoolId])
+  @@map("academic_periods")
+}
+
+/// A tier of the school's own structure, named by the school ("Stage", "Grade",
+/// "Class", "Stream"...). `rank` orders the tiers from broadest to narrowest; a
+/// unit may only sit under units of a lower rank. Year-scoped tiers (typically
+/// classes) are created afresh for each academic year; others persist.
+model StructureKind {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  schoolId   String   @map("school_id") @db.Uuid
+  name       String
+  nameKey    String   @map("name_key")
+  pluralName String   @map("plural_name")
+  rank       Int
+  yearScoped Boolean  @default(false) @map("year_scoped")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  school School          @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  units  StructureUnit[]
+
+  @@unique([schoolId, id])
+  @@unique([schoolId, nameKey])
+  @@index([schoolId, rank])
+  @@map("structure_kinds")
+}
+
+/// A level, grade, class, stream or other group of the school's structure.
+model StructureUnit {
+  id             String     @id @default(uuid(7)) @db.Uuid
+  schoolId       String     @map("school_id") @db.Uuid
+  kindId         String     @map("kind_id") @db.Uuid
+  /// Set exactly when the kind is year-scoped.
+  academicYearId String?    @map("academic_year_id") @db.Uuid
+  name           String
+  nameKey        String     @map("name_key")
+  code           String?
+  sortOrder      Int        @default(0) @map("sort_order")
+  status         UnitStatus @default(ACTIVE)
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  school       School        @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  kind         StructureKind @relation(fields: [schoolId, kindId], references: [schoolId, id], onDelete: Restrict)
+  academicYear AcademicYear? @relation(fields: [schoolId, academicYearId], references: [schoolId, id], onDelete: Restrict)
+
+  parentLinks           StructureUnitLink[]    @relation("ChildUnit")
+  childLinks            StructureUnitLink[]    @relation("ParentUnit")
+  offerings             SubjectOffering[]
+  teaching              TeachingAssignment[]
+  enrollments           Enrollment[]
+  transitionsFrom       EnrollmentTransition[] @relation("TransitionFromUnit")
+  transitionsTo         EnrollmentTransition[] @relation("TransitionToUnit")
+  batchesFrom           ProgressionBatch[]     @relation("BatchSourceUnit")
+  feeConfigurationUnits FeeConfigurationUnit[]
+  feeAssignments        FeeAssignment[]
+  attendanceRegisters   AttendanceRegister[]
+  examinationUnits      ExaminationUnit[]
+  examScores            ExamScore[]
+  examResults           ExamResult[]
+  examOverallResults    ExamOverallResult[]
+
+  @@unique([schoolId, id])
+  @@index([schoolId, kindId])
+  @@index([schoolId, academicYearId])
+  @@map("structure_units")
+}
+
+/// A unit sitting under another: a class under a grade, a stream under a class.
+/// A unit may have several parents (a class spanning two grades).
+model StructureUnitLink {
+  schoolId String @map("school_id") @db.Uuid
+  parentId String @map("parent_id") @db.Uuid
+  childId  String @map("child_id") @db.Uuid
+
+  school School        @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  parent StructureUnit @relation("ParentUnit", fields: [schoolId, parentId], references: [schoolId, id], onDelete: Restrict)
+  child  StructureUnit @relation("ChildUnit", fields: [schoolId, childId], references: [schoolId, id], onDelete: Cascade)
+
+  @@id([parentId, childId])
+  @@index([schoolId, childId])
+  @@map("structure_unit_links")
+}
+
+model SubjectCategory {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  schoolId  String   @map("school_id") @db.Uuid
+  name      String
+  nameKey   String   @map("name_key")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  school   School    @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  subjects Subject[]
+
+  @@unique([schoolId, id])
+  @@unique([schoolId, nameKey])
+  @@map("subject_categories")
+}
+
+model Subject {
+  id          String        @id @default(uuid(7)) @db.Uuid
+  schoolId    String        @map("school_id") @db.Uuid
+  name        String
+  nameKey     String        @map("name_key")
+  code        String?
+  codeKey     String?       @map("code_key")
+  description String?
+  categoryId  String?       @map("category_id") @db.Uuid
+  status      SubjectStatus @default(ACTIVE)
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  school                School                 @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  category              SubjectCategory?       @relation(fields: [schoolId, categoryId], references: [schoolId, id], onDelete: Restrict)
+  offerings             SubjectOffering[]
+  examinationSubjects   ExaminationSubject[]
+  examComponentSubjects ExamComponentSubject[]
+  examScores            ExamScore[]
+  examResults           ExamResult[]
+
+  @@unique([schoolId, id])
+  @@unique([schoolId, nameKey])
+  @@unique([schoolId, codeKey])
+  @@map("subjects")
+}
+
+/// A subject taught at a level, grade or class. Later modules (teacher
+/// assignments, student subject enrolment) refer to offerings.
+model SubjectOffering {
+  id          String              @id @default(uuid(7)) @db.Uuid
+  schoolId    String              @map("school_id") @db.Uuid
+  subjectId   String              @map("subject_id") @db.Uuid
+  unitId      String              @map("unit_id") @db.Uuid
+  requirement OfferingRequirement @default(COMPULSORY)
+  createdAt   DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  school  School        @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  subject Subject       @relation(fields: [schoolId, subjectId], references: [schoolId, id], onDelete: Restrict)
+  unit    StructureUnit @relation(fields: [schoolId, unitId], references: [schoolId, id], onDelete: Restrict)
+
+  teaching TeachingAssignment[]
+
+  @@unique([schoolId, id])
+  /// Lets a teaching assignment name an offering and its unit together, so the two cannot disagree.
+  @@unique([schoolId, id, unitId])
+  @@unique([subjectId, unitId])
+  @@index([schoolId, unitId])
+  @@map("subject_offerings")
+}
+
+// ---------------------------------------------------------------------------
+// Staff. Design notes: docs/architecture/staff-management.md
+//
+// A staff profile belongs to one school and is independent of login accounts:
+// it may exist without one, and may be linked to a user who is a member of the
+// same school (a composite foreign key to the membership says so).
+// ---------------------------------------------------------------------------
+
+enum StaffStatus {
+  ACTIVE
+  INACTIVE
+  LEFT
+  ARCHIVED
+
+  @@map("staff_status")
+}
+
+enum StaffType {
+  TEACHING
+  NON_TEACHING
+
+  @@map("staff_type")
+}
+
+enum StaffGender {
+  FEMALE
+  MALE
+  OTHER
+
+  @@map("staff_gender")
+}
+
+enum DepartmentStatus {
+  ACTIVE
+  INACTIVE
+
+  @@map("department_status")
+}
+
+/// A position the school names ("Head of Science", "Bursar"). Not a permission or an account role.
+model StaffDesignation {
+  id        String           @id @default(uuid(7)) @db.Uuid
+  schoolId  String           @map("school_id") @db.Uuid
+  name      String
+  nameKey   String           @map("name_key")
+  status    DepartmentStatus @default(ACTIVE)
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  school School  @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  staff  Staff[]
+
+  @@unique([schoolId, id])
+  @@unique([schoolId, nameKey])
+  @@map("staff_designations")
+}
+
+model Staff {
+  id             String  @id @default(uuid(7)) @db.Uuid
+  schoolId       String  @map("school_id") @db.Uuid
+  /// Unique within the school when given, not across the platform. `staffNumberKey` is the comparison form.
+  staffNumber    String? @map("staff_number")
+  staffNumberKey String? @map("staff_number_key")
+
+  firstName   String       @map("first_name")
+  otherNames  String?      @map("other_names")
+  lastName    String       @map("last_name")
+  gender      StaffGender?
+  dateOfBirth DateTime?    @map("date_of_birth") @db.Date
+
+  email                 String?
+  phone                 String?
+  addressLine           String? @map("address_line")
+  town                  String?
+  region                String?
+  nationality           String?
+  emergencyContactName  String? @map("emergency_contact_name")
+  emergencyContactPhone String? @map("emergency_contact_phone")
+
+  staffType     StaffType   @default(TEACHING) @map("staff_type")
+  designationId String?     @map("designation_id") @db.Uuid
+  dateJoined    DateTime?   @map("date_joined") @db.Date
+  dateLeft      DateTime?   @map("date_left") @db.Date
+  status        StaffStatus @default(ACTIVE)
+  /// School-defined extra information: a flat object of short text values.
+  extra         Json        @default("{}")
+
+  /// The login account, when the person has one. Must be a member of this school.
+  userId          String?   @map("user_id") @db.Uuid
+  accountLinkedAt DateTime? @map("account_linked_at") @db.Timestamptz(3)
+
+  // Photograph, kept in object storage.
+  photoStorageKey  String?   @unique @map("photo_storage_key")
+  photoContentType String?   @map("photo_content_type")
+  photoSizeBytes   Int?      @map("photo_size_bytes")
+  photoSha256      String?   @map("photo_sha256")
+  photoUpdatedAt   DateTime? @map("photo_updated_at") @db.Timestamptz(3)
+
+  archivedAt      DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdByUserId String?   @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  school      School            @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  designation StaffDesignation? @relation(fields: [schoolId, designationId], references: [schoolId, id], onDelete: Restrict)
+  membership  SchoolMembership? @relation(fields: [userId, schoolId], references: [userId, schoolId], onDelete: Restrict)
+
+  departments         StaffDepartmentMember[]
+  headOf              StaffDepartment[]       @relation("DepartmentHead")
+  documents           StaffDocument[]
+  teaching            TeachingAssignment[]
+  attendanceRegisters AttendanceRegister[]
+
+  @@unique([schoolId, id])
+  @@unique([schoolId, staffNumberKey])
+  /// One account is linked to at most one staff profile in a school.
+  @@unique([schoolId, userId])
+  @@index([schoolId, status])
+  @@index([schoolId, lastName, firstName])
+  @@map("staff")
+}
+
+model StaffDepartment {
+  id          String           @id @default(uuid(7)) @db.Uuid
+  schoolId    String           @map("school_id") @db.Uuid
+  name        String
+  nameKey     String           @map("name_key")
+  description String?
+  status      DepartmentStatus @default(ACTIVE)
+  headStaffId String?          @map("head_staff_id") @db.Uuid
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  school  School                  @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  head    Staff?                  @relation("DepartmentHead", fields: [schoolId, headStaffId], references: [schoolId, id], onDelete: Restrict)
+  members StaffDepartmentMember[]
+
+  @@unique([schoolId, id])
+  @@unique([schoolId, nameKey])
+  @@map("staff_departments")
+}
+
+/// Staff may belong to several departments.
+model StaffDepartmentMember {
+  schoolId     String   @map("school_id") @db.Uuid
+  departmentId String   @map("department_id") @db.Uuid
+  staffId      String   @map("staff_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  school     School          @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  department StaffDepartment @relation(fields: [schoolId, departmentId], references: [schoolId, id], onDelete: Restrict)
+  staff      Staff           @relation(fields: [schoolId, staffId], references: [schoolId, id], onDelete: Restrict)
+
+  @@id([departmentId, staffId])
+  @@index([schoolId, staffId])
+  @@map("staff_department_members")
+}
+
+/// Metadata in PostgreSQL, bytes in object storage. Removal is soft: the row and
+/// object stay, and the file is no longer offered.
+model StaffDocument {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  schoolId         String    @map("school_id") @db.Uuid
+  staffId          String    @map("staff_id") @db.Uuid
+  /// School-defined category, such as "Qualification" or "Identification".
+  category         String
+  title            String
+  fileName         String    @map("file_name")
+  contentType      String    @map("content_type")
+  sizeBytes        Int       @map("size_bytes")
+  sha256           String
+  storageKey       String    @unique @map("storage_key")
+  issuedOn         DateTime? @map("issued_on") @db.Date
+  expiresOn        DateTime? @map("expires_on") @db.Date
+  uploadedByUserId String?   @map("uploaded_by_user_id") @db.Uuid
+  uploadedAt       DateTime  @default(now()) @map("uploaded_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  removedAt        DateTime? @map("removed_at") @db.Timestamptz(3)
+  removedByUserId  String?   @map("removed_by_user_id") @db.Uuid
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  staff  Staff  @relation(fields: [schoolId, staffId], references: [schoolId, id], onDelete: Restrict)
+
+  @@unique([schoolId, id])
+  @@index([schoolId, staffId])
+  @@map("staff_documents")
+}
+
+/// A member of staff teaching in an academic year: a whole unit (a class
+/// teacher, `offeringId` empty) or a subject offering, which carries its unit.
+/// Ending an assignment sets `endedOn`; rows are never removed, so each year's
+/// teaching stays on record. Several staff may hold the same offering.
+model TeachingAssignment {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  schoolId        String    @map("school_id") @db.Uuid
+  staffId         String    @map("staff_id") @db.Uuid
+  academicYearId  String    @map("academic_year_id") @db.Uuid
+  unitId          String    @map("unit_id") @db.Uuid
+  offeringId      String?   @map("offering_id") @db.Uuid
+  startedOn       DateTime  @map("started_on") @db.Date
+  endedOn         DateTime? @map("ended_on") @db.Date
+  note            String?
+  createdByUserId String?   @map("created_by_user_id") @db.Uuid
+  endedByUserId   String?   @map("ended_by_user_id") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  school       School           @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  staff        Staff            @relation(fields: [schoolId, staffId], references: [schoolId, id], onDelete: Restrict)
+  academicYear AcademicYear     @relation(fields: [schoolId, academicYearId], references: [schoolId, id], onDelete: Restrict)
+  unit         StructureUnit    @relation(fields: [schoolId, unitId], references: [schoolId, id], onDelete: Restrict)
+  offering     SubjectOffering? @relation(fields: [schoolId, offeringId, unitId], references: [schoolId, id, unitId], onDelete: Restrict)
+
+  @@unique([schoolId, id])
+  @@index([schoolId, academicYearId])
+  @@index([schoolId, staffId])
+  @@index([schoolId, unitId])
+  @@map("teaching_assignments")
+}
+
+// ---------------------------------------------------------------------------
+// Student management
+// ---------------------------------------------------------------------------
+
+enum StudentStatus {
+  /// Saved incomplete; not yet a student of the school.
+  DRAFT
+  ACTIVE
+  INACTIVE
+  /// Left the school by finishing, withdrawing or transferring. Set by progression or by hand.
+  GRADUATED
+  WITHDRAWN
+  TRANSFERRED
+  ARCHIVED
+
+  @@map("student_status")
+}
+
+enum PersonGender {
+  FEMALE
+  MALE
+  OTHER
+
+  @@map("person_gender")
+}
+
+enum GuardianRelationshipType {
+  PARENT
+  GUARDIAN
+  OTHER
+
+  @@map("guardian_relationship_type")
+}
+
+/// The participation of a student in one academic year and class. `ACTIVE` while
+/// it runs; the other values record how it ended. Not the same as the student's status.
+enum EnrollmentStatus {
+  ACTIVE
+  PROMOTED
+  REPEATED
+  GRADUATED
+  WITHDRAWN
+  TRANSFERRED
+
+  @@map("enrollment_status")
+}
+
+enum TransitionKind {
+  ENROLLED
+  PLACEMENT_CHANGED
+  PROMOTED
+  REPEATED
+  GRADUATED
+  WITHDRAWN
+  TRANSFERRED
+
+  @@map("transition_kind")
+}
+
+/// A human being known to the school: a student, a guardian, or both (siblings
+/// share one guardian row). The identity lives here once; roles are separate records.
+model Person {
+  id              String        @id @default(uuid(7)) @db.Uuid
+  schoolId        String        @map("school_id") @db.Uuid
+  firstName       String        @map("first_name")
+  otherNames      String?       @map("other_names")
+  lastName        String        @map("last_name")
+  /// What the person likes to be called, when different from their names.
+  displayName     String?       @map("display_name")
+  gender          PersonGender?
+  dateOfBirth     DateTime?     @map("date_of_birth") @db.Date
+  nationality     String?
+  email           String?
+  phone           String?
+  altPhone        String?       @map("alt_phone")
+  addressLine     String?       @map("address_line")
+  town            String?
+  region          String?
+  postalAddress   String?       @map("postal_address")
+  occupation      String?
+  createdByUserId String?       @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  school     School            @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  student    Student?
+  guardianOf StudentGuardian[]
+
+  @@unique([schoolId, id])
+  @@index([schoolId, lastName, firstName])
+  @@map("people")
+}
+
+/// The permanent record. Independent of any year or class: placement lives in `Enrollment`.
+model Student {
+  id                  String        @id @default(uuid(7)) @db.Uuid
+  schoolId            String        @map("school_id") @db.Uuid
+  personId            String        @map("person_id") @db.Uuid
+  /// Unique within the school when given; `admissionKey` is the comparison form.
+  admissionNumber     String?       @map("admission_number")
+  admissionKey        String?       @map("admission_key")
+  status              StudentStatus @default(DRAFT)
+  registeredOn        DateTime?     @map("registered_on") @db.Date
+  previousSchool      String?       @map("previous_school")
+  previousSchoolNotes String?       @map("previous_school_notes")
+  transferInfo        String?       @map("transfer_info")
+  /// School-defined extra information: a flat object of short text values.
+  extra               Json          @default("{}")
+
+  photoStorageKey  String?   @unique @map("photo_storage_key")
+  photoContentType String?   @map("photo_content_type")
+  photoSizeBytes   Int?      @map("photo_size_bytes")
+  photoSha256      String?   @map("photo_sha256")
+  photoUpdatedAt   DateTime? @map("photo_updated_at") @db.Timestamptz(3)
+
+  archivedAt          DateTime?      @map("archived_at") @db.Timestamptz(3)
+  /// The status to return to when restored from the archive.
+  statusBeforeArchive StudentStatus? @map("status_before_archive")
+  createdByUserId     String?        @map("created_by_user_id") @db.Uuid
+  createdAt           DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  person Person @relation(fields: [schoolId, personId], references: [schoolId, id], onDelete: Restrict)
+
+  guardians      StudentGuardian[]
+  documents      StudentDocument[]
+  enrollments    Enrollment[]
+  feeAssignments FeeAssignment[]
+  transitions    EnrollmentTransition[]
+
+  @@unique([schoolId, id])
+  @@unique([schoolId, personId])
+  @@unique([schoolId, admissionKey])
+  @@index([schoolId, status])
+  @@map("students")
+}
+
+/// One person's relationship to one student, with its own responsibilities.
+/// Ended, never deleted, so the history is kept. A later portal can attach
+/// access to this row without changing it.
+model StudentGuardian {
+  id                           String                   @id @default(uuid(7)) @db.Uuid
+  schoolId                     String                   @map("school_id") @db.Uuid
+  studentId                    String                   @map("student_id") @db.Uuid
+  personId                     String                   @map("person_id") @db.Uuid
+  relationshipType             GuardianRelationshipType @map("relationship_type")
+  /// School-defined description, such as "Aunt" or "Foster carer".
+  relationshipLabel            String?                  @map("relationship_label")
+  isPrimaryContact             Boolean                  @default(false) @map("is_primary_contact")
+  isEmergencyContact           Boolean                  @default(false) @map("is_emergency_contact")
+  hasFinancialResponsibility   Boolean                  @default(false) @map("has_financial_responsibility")
+  canCollectStudent            Boolean                  @default(false) @map("can_collect_student")
+  hasEducationalResponsibility Boolean                  @default(false) @map("has_educational_responsibility")
+  /// School-defined extra attributes: a flat object of short text values.
+  extra                        Json                     @default("{}")
+  startedOn                    DateTime                 @map("started_on") @db.Date
+  endedOn                      DateTime?                @map("ended_on") @db.Date
+  note                         String?
+  createdByUserId              String?                  @map("created_by_user_id") @db.Uuid
+  createdAt                    DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt                    DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  school  School  @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  student Student @relation(fields: [schoolId, studentId], references: [schoolId, id], onDelete: Restrict)
+  person  Person  @relation(fields: [schoolId, personId], references: [schoolId, id], onDelete: Restrict)
+
+  @@unique([schoolId, id])
+  @@index([schoolId, studentId])
+  @@index([schoolId, personId])
+  @@map("student_guardians")
+}
+
+model StudentDocument {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  schoolId         String    @map("school_id") @db.Uuid
+  studentId        String    @map("student_id") @db.Uuid
+  category         String
+  title            String
+  fileName         String    @map("file_name")
+  contentType      String    @map("content_type")
+  sizeBytes        Int       @map("size_bytes")
+  sha256           String
+  storageKey       String    @unique @map("storage_key")
+  issuedOn         DateTime? @map("issued_on") @db.Date
+  expiresOn        DateTime? @map("expires_on") @db.Date
+  uploadedByUserId String?   @map("uploaded_by_user_id") @db.Uuid
+  uploadedAt       DateTime  @default(now()) @map("uploaded_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  removedAt        DateTime? @map("removed_at") @db.Timestamptz(3)
+  removedByUserId  String?   @map("removed_by_user_id") @db.Uuid
+
+  school  School  @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  student Student @relation(fields: [schoolId, studentId], references: [schoolId, id], onDelete: Restrict)
+
+  @@unique([schoolId, id])
+  @@index([schoolId, studentId])
+  @@map("student_documents")
+}
+
+/// A student's participation in one academic year, placed in one unit. A student
+/// has at most one `ACTIVE` enrolment per year (years may overlap, so one student
+/// can be enrolled in several years at once). Ended enrolments stay as history.
+model Enrollment {
+  id              String           @id @default(uuid(7)) @db.Uuid
+  schoolId        String           @map("school_id") @db.Uuid
+  studentId       String           @map("student_id") @db.Uuid
+  academicYearId  String           @map("academic_year_id") @db.Uuid
+  unitId          String           @map("unit_id") @db.Uuid
+  status          EnrollmentStatus @default(ACTIVE)
+  enrolledOn      DateTime         @map("enrolled_on") @db.Date
+  endedOn         DateTime?        @map("ended_on") @db.Date
+  /// Placement details: roll number, house, notes.
+  rollNumber      String?          @map("roll_number")
+  placementNote   String?          @map("placement_note")
+  createdByUserId String?          @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  school  School        @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  student Student       @relation(fields: [schoolId, studentId], references: [schoolId, id], onDelete: Restrict)
+  year    AcademicYear  @relation(fields: [schoolId, academicYearId], references: [schoolId, id], onDelete: Restrict)
+  unit    StructureUnit @relation(fields: [schoolId, unitId], references: [schoolId, id], onDelete: Restrict)
+
+  transitionsFrom    EnrollmentTransition[] @relation("TransitionFrom")
+  transitionsTo      EnrollmentTransition[] @relation("TransitionTo")
+  feeAssignments     FeeAssignment[]
+  attendanceEntries  AttendanceEntry[]
+  examScores         ExamScore[]
+  examResults        ExamResult[]
+  examOverallResults ExamOverallResult[]
+
+  @@unique([schoolId, id])
+  @@unique([schoolId, id, studentId, academicYearId])
+  @@index([schoolId, studentId])
+  @@index([schoolId, academicYearId, unitId])
+  @@map("enrollments")
+}
+
+/// A group of transitions decided and confirmed together.
+model ProgressionBatch {
+  id                String   @id @default(uuid(7)) @db.Uuid
+  schoolId          String   @map("school_id") @db.Uuid
+  sourceYearId      String   @map("source_year_id") @db.Uuid
+  sourceUnitId      String?  @map("source_unit_id") @db.Uuid
+  targetYearId      String?  @map("target_year_id") @db.Uuid
+  note              String?
+  studentCount      Int      @map("student_count")
+  performedByUserId String   @map("performed_by_user_id") @db.Uuid
+  performedAt       DateTime @default(now()) @map("performed_at") @db.Timestamptz(3)
+
+  performedBy User                   @relation("BatchBy", fields: [performedByUserId], references: [id], onDelete: Restrict)
+  school      School                 @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  sourceYear  AcademicYear           @relation("BatchSourceYear", fields: [schoolId, sourceYearId], references: [schoolId, id], onDelete: Restrict)
+  sourceUnit  StructureUnit?         @relation("BatchSourceUnit", fields: [schoolId, sourceUnitId], references: [schoolId, id], onDelete: Restrict)
+  targetYear  AcademicYear?          @relation("BatchTargetYear", fields: [schoolId, targetYearId], references: [schoolId, id], onDelete: Restrict)
+  transitions EnrollmentTransition[]
+
+  @@unique([schoolId, id])
+  @@index([schoolId, sourceYearId])
+  @@map("progression_batches")
+}
+
+/// Every enrolment, change of class and ending, as it happened.
+model EnrollmentTransition {
+  id                String         @id @default(uuid(7)) @db.Uuid
+  schoolId          String         @map("school_id") @db.Uuid
+  studentId         String         @map("student_id") @db.Uuid
+  kind              TransitionKind
+  /// The enrolment that ended or changed, when there was one.
+  fromEnrollmentId  String?        @map("from_enrollment_id") @db.Uuid
+  /// The enrolment that began, when there was one.
+  toEnrollmentId    String?        @map("to_enrollment_id") @db.Uuid
+  fromUnitId        String?        @map("from_unit_id") @db.Uuid
+  toUnitId          String?        @map("to_unit_id") @db.Uuid
+  batchId           String?        @map("batch_id") @db.Uuid
+  note              String?
+  performedByUserId String         @map("performed_by_user_id") @db.Uuid
+  performedAt       DateTime       @default(now()) @map("performed_at") @db.Timestamptz(3)
+  /// The school's day it took effect, filled by the database from the school's time zone.
+  effectiveOn       DateTime?      @map("effective_on") @db.Date
+
+  performedBy    User              @relation("TransitionBy", fields: [performedByUserId], references: [id], onDelete: Restrict)
+  school         School            @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  student        Student           @relation(fields: [schoolId, studentId], references: [schoolId, id], onDelete: Restrict)
+  fromEnrollment Enrollment?       @relation("TransitionFrom", fields: [schoolId, fromEnrollmentId], references: [schoolId, id], onDelete: Restrict)
+  toEnrollment   Enrollment?       @relation("TransitionTo", fields: [schoolId, toEnrollmentId], references: [schoolId, id], onDelete: Restrict)
+  fromUnit       StructureUnit?    @relation("TransitionFromUnit", fields: [schoolId, fromUnitId], references: [schoolId, id], onDelete: Restrict)
+  toUnit         StructureUnit?    @relation("TransitionToUnit", fields: [schoolId, toUnitId], references: [schoolId, id], onDelete: Restrict)
+  batch          ProgressionBatch? @relation(fields: [schoolId, batchId], references: [schoolId, id], onDelete: Restrict)
+
+  @@index([schoolId, studentId, performedAt])
+  @@index([schoolId, batchId])
+  @@map("enrollment_transitions")
+}
+
+// ---------------------------------------------------------------------------
+// Student fees
+// ---------------------------------------------------------------------------
+
+enum FeeStatus {
+  ACTIVE
+  INACTIVE
+
+  @@map("fee_status")
+}
+
+/// The annual fee for a group of classes in one academic year. The group is the
+/// school's own: the units listed in `FeeConfigurationUnit`, whatever it calls them.
+/// Money is NUMERIC(14,2); never a float. Once an enrolment has been given this
+/// fee the amount and units are fixed: assignments hold their own snapshot.
+model FeeConfiguration {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  schoolId        String    @map("school_id") @db.Uuid
+  academicYearId  String    @map("academic_year_id") @db.Uuid
+  name            String
+  nameKey         String    @map("name_key")
+  description     String?
+  amount          Decimal   @db.Decimal(14, 2)
+  /// The school's currency when the fee was configured.
+  currency        String
+  status          FeeStatus @default(ACTIVE)
+  createdByUserId String?   @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  school      School                 @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  year        AcademicYear           @relation(fields: [schoolId, academicYearId], references: [schoolId, id], onDelete: Restrict)
+  units       FeeConfigurationUnit[]
+  assignments FeeAssignment[]
+
+  @@unique([schoolId, id])
+  @@unique([schoolId, academicYearId, nameKey])
+  /// Target of the unit rows' key, which keeps their year and status in step with this row.
+  @@unique([schoolId, id, academicYearId, status])
+  @@index([schoolId, academicYearId])
+  @@map("fee_configurations")
+}
+
+/// A class that belongs to a fee group. `status` mirrors the configuration's (a
+/// cascading composite key), so the database can say that a unit is in at most
+/// one active fee group per year.
+model FeeConfigurationUnit {
+  schoolId           String    @map("school_id") @db.Uuid
+  feeConfigurationId String    @map("fee_configuration_id") @db.Uuid
+  academicYearId     String    @map("academic_year_id") @db.Uuid
+  status             FeeStatus
+  unitId             String    @map("unit_id") @db.Uuid
+
+  school        School           @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  configuration FeeConfiguration @relation(fields: [schoolId, feeConfigurationId, academicYearId, status], references: [schoolId, id, academicYearId, status], onDelete: Cascade, onUpdate: Cascade)
+  unit          StructureUnit    @relation(fields: [schoolId, unitId], references: [schoolId, id], onDelete: Restrict)
+
+  @@id([feeConfigurationId, unitId])
+  @@index([schoolId, unitId])
+  @@map("fee_configuration_units")
+}
+
+/// How money arrives: cash, bank transfer and so on. School-defined; a payment
+/// keeps the method's name as it was.
+model FeePaymentMethod {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  schoolId  String    @map("school_id") @db.Uuid
+  name      String
+  nameKey   String    @map("name_key")
+  status    FeeStatus @default(ACTIVE)
+  sortOrder Int       @default(0) @map("sort_order")
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  school   School       @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  payments FeePayment[]
+
+  @@unique([schoolId, id])
+  @@unique([schoolId, nameKey])
+  @@map("fee_payment_methods")
+}
+
+/// The fee of one annual enrolment, as it was when assigned. Never edited: the
+/// runtime role may only set `supersededAt`, by a correction, which keeps the
+/// original and records why. A student's fee belongs here, not to the student.
+model FeeAssignment {
+  id                 String    @id @default(uuid(7)) @db.Uuid
+  schoolId           String    @map("school_id") @db.Uuid
+  studentId          String    @map("student_id") @db.Uuid
+  enrollmentId       String    @map("enrollment_id") @db.Uuid
+  academicYearId     String    @map("academic_year_id") @db.Uuid
+  /// The class when the fee was assigned; the enrolment may move later.
+  unitId             String    @map("unit_id") @db.Uuid
+  feeConfigurationId String?   @map("fee_configuration_id") @db.Uuid
+  academicYearName   String    @map("academic_year_name")
+  unitName           String    @map("unit_name")
+  description        String
+  amount             Decimal   @db.Decimal(14, 2)
+  currency           String
+  assignedOn         DateTime  @map("assigned_on") @db.Date
+  assignedByUserId   String    @map("assigned_by_user_id") @db.Uuid
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Set once by a correction; the row is otherwise untouched.
+  supersededAt       DateTime? @map("superseded_at") @db.Timestamptz(3)
+
+  school        School            @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  enrollment    Enrollment        @relation(fields: [schoolId, enrollmentId, studentId, academicYearId], references: [schoolId, id, studentId, academicYearId], onDelete: Restrict)
+  student       Student           @relation(fields: [schoolId, studentId], references: [schoolId, id], onDelete: Restrict)
+  unit          StructureUnit     @relation(fields: [schoolId, unitId], references: [schoolId, id], onDelete: Restrict)
+  configuration FeeConfiguration? @relation(fields: [schoolId, feeConfigurationId], references: [schoolId, id], onDelete: Restrict)
+
+  payments       FeePayment[]
+  correction     FeeAssignmentCorrection? @relation("Corrected")
+  replacementFor FeeAssignmentCorrection? @relation("Replacement")
+
+  @@unique([schoolId, id])
+  /// Target of payments' key, so a payment names the enrolment its fee belongs to.
+  @@unique([schoolId, id, enrollmentId])
+  @@index([schoolId, academicYearId])
+  @@index([schoolId, studentId])
+  @@map("fee_assignments")
+}
+
+/// Why an assignment was replaced or withdrawn, and by whom. Insert-only.
+model FeeAssignmentCorrection {
+  id                String   @id @default(uuid(7)) @db.Uuid
+  schoolId          String   @map("school_id") @db.Uuid
+  assignmentId      String   @map("assignment_id") @db.Uuid
+  /// The assignment that took its place; empty when the fee was withdrawn.
+  replacementId     String?  @map("replacement_id") @db.Uuid
+  reason            String
+  correctedByUserId String   @map("corrected_by_user_id") @db.Uuid
+  correctedAt       DateTime @default(now()) @map("corrected_at") @db.Timestamptz(3)
+
+  school      School         @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  assignment  FeeAssignment  @relation("Corrected", fields: [schoolId, assignmentId], references: [schoolId, id], onDelete: Restrict)
+  replacement FeeAssignment? @relation("Replacement", fields: [schoolId, replacementId], references: [schoolId, id], onDelete: Restrict)
+
+  @@unique([schoolId, assignmentId])
+  @@unique([schoolId, replacementId])
+  @@map("fee_assignment_corrections")
+}
+
+/// Money received against one assignment. Insert-only: the runtime role cannot
+/// update or delete it. A mistake is reversed (`FeePaymentReversal`), never edited.
+model FeePayment {
+  id               String   @id @default(uuid(7)) @db.Uuid
+  schoolId         String   @map("school_id") @db.Uuid
+  assignmentId     String   @map("assignment_id") @db.Uuid
+  /// The enrolment the fee belongs to, kept in step with the assignment by a composite key.
+  enrollmentId     String   @map("enrollment_id") @db.Uuid
+  amount           Decimal  @db.Decimal(14, 2)
+  currency         String
+  paidOn           DateTime @map("paid_on") @db.Date
+  methodId         String   @map("method_id") @db.Uuid
+  methodName       String   @map("method_name")
+  reference        String?
+  /// The reference compared without case or punctuation; one per method.
+  referenceKey     String?  @map("reference_key")
+  payerName        String?  @map("payer_name")
+  notes            String?
+  /// Sent by the client so that repeating a request cannot record the money twice.
+  idempotencyKey   String?  @map("idempotency_key")
+  recordedByUserId String   @map("recorded_by_user_id") @db.Uuid
+  /// The reversed payment this one replaces, when the recorder said so.
+  replacesPaymentId String?  @map("replaces_payment_id") @db.Uuid
+  replaces         FeePayment?  @relation("Replacement", fields: [schoolId, replacesPaymentId], references: [schoolId, id], onDelete: Restrict)
+  replacedBy       FeePayment[] @relation("Replacement")
+  recordedAt       DateTime @default(now()) @map("recorded_at") @db.Timestamptz(3)
+
+  school     School           @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  assignment FeeAssignment    @relation(fields: [schoolId, assignmentId, enrollmentId], references: [schoolId, id, enrollmentId], onDelete: Restrict)
+  method     FeePaymentMethod @relation(fields: [schoolId, methodId], references: [schoolId, id], onDelete: Restrict)
+  recordedBy User             @relation("FeeRecordedBy", fields: [recordedByUserId], references: [id], onDelete: Restrict)
+
+  reversal FeePaymentReversal?
+  receipt  FeeReceipt?
+
+  @@unique([schoolId, id])
+  @@unique([schoolId, idempotencyKey])
+  @@unique([schoolId, replacesPaymentId])
+  @@index([schoolId, methodId, referenceKey])
+  @@index([schoolId, assignmentId])
+  @@index([schoolId, paidOn])
+  @@map("fee_payments")
+}
+
+/// The undoing of one payment, with its reason. At most one per payment, and
+/// insert-only. The payment and its receipt stay as they were.
+model FeePaymentReversal {
+  id               String   @id @default(uuid(7)) @db.Uuid
+  schoolId         String   @map("school_id") @db.Uuid
+  paymentId        String   @map("payment_id") @db.Uuid
+  reason           String
+  reversedByUserId String   @map("reversed_by_user_id") @db.Uuid
+  reversedAt       DateTime @default(now()) @map("reversed_at") @db.Timestamptz(3)
+
+  school     School     @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  payment    FeePayment @relation(fields: [schoolId, paymentId], references: [schoolId, id], onDelete: Restrict)
+  reversedBy User       @relation("FeeReversedBy", fields: [reversedByUserId], references: [id], onDelete: Restrict)
+
+  @@unique([schoolId, paymentId])
+  @@unique([schoolId, id])
+  @@map("fee_payment_reversals")
+}
+
+/// The receipt of one payment, with everything it shows copied at the time, so
+/// later changes to the student or school never alter it. Insert-only.
+model FeeReceipt {
+  id               String   @id @default(uuid(7)) @db.Uuid
+  schoolId         String   @map("school_id") @db.Uuid
+  paymentId        String   @map("payment_id") @db.Uuid
+  /// Unique within the school, issued from the school's own counter; never reused.
+  number           String
+  sequence         Int
+  schoolName       String   @map("school_name")
+  schoolEmail      String?  @map("school_email")
+  schoolPhone      String?  @map("school_phone")
+  schoolAddress    String?  @map("school_address")
+  studentName      String   @map("student_name")
+  admissionNumber  String?  @map("admission_number")
+  academicYearName String   @map("academic_year_name")
+  unitName         String   @map("unit_name")
+  feeDescription   String   @map("fee_description")
+  amount           Decimal  @db.Decimal(14, 2)
+  currency         String
+  methodName       String   @map("method_name")
+  paidOn           DateTime @map("paid_on") @db.Date
+  reference        String?
+  payerName        String?  @map("payer_name")
+  balanceAfter     Decimal  @map("balance_after") @db.Decimal(14, 2)
+  issuedByUserId   String   @map("issued_by_user_id") @db.Uuid
+  issuedByName     String   @map("issued_by_name")
+  issuedAt         DateTime @default(now()) @map("issued_at") @db.Timestamptz(3)
+
+  school  School     @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  payment FeePayment @relation(fields: [schoolId, paymentId], references: [schoolId, id], onDelete: Restrict)
+
+  @@unique([schoolId, id])
+  @@unique([schoolId, paymentId])
+  @@unique([schoolId, number])
+  @@map("fee_receipts")
+}
+
+/// The last receipt number issued by a school. Incremented in the payment's own
+/// transaction, so concurrent payments queue on this row and a rolled-back payment leaves no gap.
+model FeeReceiptCounter {
+  schoolId   String @id @map("school_id") @db.Uuid
+  lastNumber Int    @default(0) @map("last_number")
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+
+  @@map("fee_receipt_counters")
+}
+
+// ---------------------------------------------------------------------------
+// Attendance
+// ---------------------------------------------------------------------------
+
+enum AttendanceMode {
+  DAILY
+  SESSION
+
+  @@map("attendance_mode")
+}
+
+/// How a status is counted in summaries. EXCLUDED statuses (an excused absence, say) are
+/// recorded and shown but sit outside the attendance percentage.
+enum AttendanceCounts {
+  PRESENT
+  ABSENT
+  EXCLUDED
+
+  @@map("attendance_counts")
+}
+
+enum RegisterStatus {
+  DRAFT
+  SUBMITTED
+  REOPENED
+
+  @@map("register_status")
+}
+
+/// One row per school: how attendance is taken. Changing it never touches registers already made.
+model AttendanceSettings {
+  schoolId        String         @id @map("school_id") @db.Uuid
+  mode            AttendanceMode @default(DAILY)
+  updatedByUserId String?        @map("updated_by_user_id") @db.Uuid
+  updatedAt       DateTime       @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+
+  @@map("attendance_settings")
+}
+
+/// The school's own attendance statuses. Entries copy the name and counting rule when marked, so
+/// editing a status later never rewrites what was recorded.
+model AttendanceStatus {
+  id          String           @id @default(uuid(7)) @db.Uuid
+  schoolId    String           @map("school_id") @db.Uuid
+  name        String
+  nameKey     String           @map("name_key")
+  description String?
+  countsAs    AttendanceCounts @map("counts_as")
+  active      Boolean          @default(true)
+  sortOrder   Int              @default(0) @map("sort_order")
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  school  School            @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  entries AttendanceEntry[]
+
+  @@unique([schoolId, id])
+  @@unique([schoolId, nameKey])
+  @@map("attendance_statuses")
+}
+
+/// A named part of the school day ("Morning", "Afternoon"), used when the school takes attendance by session.
+model AttendanceSession {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  schoolId  String   @map("school_id") @db.Uuid
+  name      String
+  nameKey   String   @map("name_key")
+  active    Boolean  @default(true)
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  school    School               @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  registers AttendanceRegister[]
+
+  @@unique([schoolId, id])
+  @@unique([schoolId, nameKey])
+  @@map("attendance_sessions")
+}
+
+/// A date the school does not teach (a holiday), on top of the working days in the school's settings.
+model AttendanceClosure {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  schoolId        String   @map("school_id") @db.Uuid
+  date            DateTime @db.Date
+  reason          String
+  createdByUserId String   @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+
+  @@unique([schoolId, date])
+  @@map("attendance_closures")
+}
+
+/// The attendance of one class on one date (and session, when the school uses them).
+model AttendanceRegister {
+  id                 String         @id @default(uuid(7)) @db.Uuid
+  schoolId           String         @map("school_id") @db.Uuid
+  academicYearId     String         @map("academic_year_id") @db.Uuid
+  unitId             String         @map("unit_id") @db.Uuid
+  date               DateTime       @db.Date
+  sessionId          String?        @map("session_id") @db.Uuid
+  /// The session's name when the register was made.
+  sessionName        String?        @map("session_name")
+  status             RegisterStatus @default(DRAFT)
+  responsibleStaffId String?        @map("responsible_staff_id") @db.Uuid
+  createdByUserId    String         @map("created_by_user_id") @db.Uuid
+  createdAt          DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+  submittedByUserId  String?        @map("submitted_by_user_id") @db.Uuid
+  submittedAt        DateTime?      @map("submitted_at") @db.Timestamptz(3)
+  reopenCount        Int            @default(0) @map("reopen_count")
+
+  school       School             @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  academicYear AcademicYear       @relation(fields: [schoolId, academicYearId], references: [schoolId, id], onDelete: Restrict)
+  unit         StructureUnit      @relation(fields: [schoolId, unitId], references: [schoolId, id], onDelete: Restrict)
+  session      AttendanceSession? @relation(fields: [schoolId, sessionId], references: [schoolId, id], onDelete: Restrict)
+  responsible  Staff?             @relation(fields: [schoolId, responsibleStaffId], references: [schoolId, id], onDelete: Restrict)
+
+  entries     AttendanceEntry[]
+  corrections AttendanceCorrection[]
+  reopenings  AttendanceReopening[]
+
+  @@unique([schoolId, id])
+  /// Target of the entries' key, so an entry carries the same year and class as its register.
+  @@unique([schoolId, id, academicYearId, unitId])
+  @@index([schoolId, date])
+  @@index([schoolId, unitId, date])
+  @@map("attendance_registers")
+}
+
+/// One student's mark in one register. Unmarked entries have no status. The class and year are the
+/// register's, so history stays where it was recorded when a student later moves.
+model AttendanceEntry {
+  id               String            @id @default(uuid(7)) @db.Uuid
+  schoolId         String            @map("school_id") @db.Uuid
+  registerId       String            @map("register_id") @db.Uuid
+  academicYearId   String            @map("academic_year_id") @db.Uuid
+  unitId           String            @map("unit_id") @db.Uuid
+  enrollmentId     String            @map("enrollment_id") @db.Uuid
+  studentId        String            @map("student_id") @db.Uuid
+  statusId         String?           @map("status_id") @db.Uuid
+  statusName       String?           @map("status_name")
+  countsAs         AttendanceCounts? @map("counts_as")
+  remark           String?
+  recordedByUserId String?           @map("recorded_by_user_id") @db.Uuid
+  recordedAt       DateTime?         @map("recorded_at") @db.Timestamptz(3)
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  school      School                 @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  register    AttendanceRegister     @relation(fields: [schoolId, registerId, academicYearId, unitId], references: [schoolId, id, academicYearId, unitId], onDelete: Restrict)
+  enrollment  Enrollment             @relation(fields: [schoolId, enrollmentId, studentId, academicYearId], references: [schoolId, id, studentId, academicYearId], onDelete: Restrict)
+  status      AttendanceStatus?      @relation(fields: [schoolId, statusId], references: [schoolId, id], onDelete: Restrict)
+  corrections AttendanceCorrection[]
+
+  @@unique([schoolId, id])
+  @@unique([schoolId, id, registerId])
+  @@unique([registerId, enrollmentId])
+  @@index([schoolId, studentId])
+  @@index([schoolId, enrollmentId])
+  @@map("attendance_entries")
+}
+
+/// A change to a submitted entry: the old and new status and remark, why, who and when. Insert-only.
+model AttendanceCorrection {
+  id                 String            @id @default(uuid(7)) @db.Uuid
+  schoolId           String            @map("school_id") @db.Uuid
+  registerId         String            @map("register_id") @db.Uuid
+  entryId            String            @map("entry_id") @db.Uuid
+  previousStatusName String?           @map("previous_status_name")
+  previousCountsAs   AttendanceCounts? @map("previous_counts_as")
+  previousRemark     String?           @map("previous_remark")
+  newStatusName      String?           @map("new_status_name")
+  newCountsAs        AttendanceCounts? @map("new_counts_as")
+  newRemark          String?           @map("new_remark")
+  reason             String
+  correctedByUserId  String            @map("corrected_by_user_id") @db.Uuid
+  correctedAt        DateTime          @default(now()) @map("corrected_at") @db.Timestamptz(3)
+
+  school   School             @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  register AttendanceRegister @relation(fields: [schoolId, registerId], references: [schoolId, id], onDelete: Restrict)
+  entry    AttendanceEntry    @relation(fields: [schoolId, entryId, registerId], references: [schoolId, id, registerId], onDelete: Restrict)
+
+  @@index([schoolId, registerId])
+  @@index([schoolId, entryId])
+  @@map("attendance_corrections")
+}
+
+/// Why a submitted register was opened for editing again. Insert-only.
+model AttendanceReopening {
+  id               String   @id @default(uuid(7)) @db.Uuid
+  schoolId         String   @map("school_id") @db.Uuid
+  registerId       String   @map("register_id") @db.Uuid
+  reason           String
+  reopenedByUserId String   @map("reopened_by_user_id") @db.Uuid
+  reopenedAt       DateTime @default(now()) @map("reopened_at") @db.Timestamptz(3)
+
+  school   School             @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  register AttendanceRegister @relation(fields: [schoolId, registerId], references: [schoolId, id], onDelete: Restrict)
+
+  @@index([schoolId, registerId])
+  @@map("attendance_reopenings")
+}
+
+// --- Examinations, grading and results ---
+
+enum ExamStatus {
+  DRAFT
+  ACTIVE
+  CLOSED
+
+  @@map("exam_status")
+}
+
+/// How an absence counts when a result is calculated: as zero, left out, or as missing data.
+enum AbsentPolicy {
+  ZERO
+  EXCLUDE
+  INCOMPLETE
+
+  @@map("exam_absent_policy")
+}
+
+/// A recorded score's state. A score that was never entered has no row at all.
+enum ExamScoreState {
+  ENTERED
+  ABSENT
+  EXEMPT
+
+  @@map("exam_score_state")
+}
+
+enum ExamResultStatus {
+  INCOMPLETE
+  CALCULATED
+  UNDER_REVIEW
+  APPROVED
+  FINALIZED
+
+  @@map("exam_result_status")
+}
+
+model AssessmentCategory {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  schoolId    String   @map("school_id") @db.Uuid
+  name        String
+  nameKey     String   @map("name_key")
+  description String?
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  school     School          @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  components ExamComponent[]
+
+  @@unique([schoolId, id])
+  @@unique([schoolId, nameKey])
+  @@map("assessment_categories")
+}
+
+model GradingSystem {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  schoolId    String   @map("school_id") @db.Uuid
+  name        String
+  nameKey     String   @map("name_key")
+  description String?
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  school       School           @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  versions     GradingVersion[]
+  examinations Examination[]
+
+  @@unique([schoolId, id])
+  @@unique([schoolId, nameKey])
+  @@map("grading_systems")
+}
+
+/// One immutable set of grade bands. Changing a grading system adds a version; it never edits one.
+model GradingVersion {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  schoolId        String   @map("school_id") @db.Uuid
+  gradingSystemId String   @map("grading_system_id") @db.Uuid
+  version         Int
+  note            String?
+  createdByUserId String   @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  school         School              @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  system         GradingSystem       @relation(fields: [schoolId, gradingSystemId], references: [schoolId, id], onDelete: Restrict)
+  bands          GradeBand[]
+  results        ExamResult[]
+  overallResults ExamOverallResult[]
+
+  @@unique([schoolId, id])
+  @@unique([gradingSystemId, version])
+  @@map("grading_versions")
+}
+
+/// A band starts at `minScore` and runs up to the next band's start; the top band runs to 100.
+model GradeBand {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  schoolId    String   @map("school_id") @db.Uuid
+  versionId   String   @map("version_id") @db.Uuid
+  label       String
+  description String?
+  minScore    Decimal  @map("min_score") @db.Decimal(5, 2)
+  gradePoints Decimal? @map("grade_points") @db.Decimal(5, 2)
+  remark      String?
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  school  School         @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  version GradingVersion @relation(fields: [schoolId, versionId], references: [schoolId, id], onDelete: Restrict)
+
+  @@unique([versionId, minScore])
+  @@unique([versionId, label])
+  @@map("grade_bands")
+}
+
+model Examination {
+  id               String       @id @default(uuid(7)) @db.Uuid
+  schoolId         String       @map("school_id") @db.Uuid
+  academicYearId   String       @map("academic_year_id") @db.Uuid
+  academicPeriodId String?      @map("academic_period_id") @db.Uuid
+  name             String
+  nameKey          String       @map("name_key")
+  description      String?
+  status           ExamStatus   @default(DRAFT)
+  gradingSystemId  String?      @map("grading_system_id") @db.Uuid
+  absentPolicy     AbsentPolicy @default(INCOMPLETE) @map("absent_policy")
+  startsOn         DateTime     @map("starts_on") @db.Date
+  endsOn           DateTime     @map("ends_on") @db.Date
+  activatedAt      DateTime?    @map("activated_at") @db.Timestamptz(3)
+  closedAt         DateTime?    @map("closed_at") @db.Timestamptz(3)
+  createdByUserId  String       @map("created_by_user_id") @db.Uuid
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  school         School          @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  academicYear   AcademicYear    @relation(fields: [schoolId, academicYearId], references: [schoolId, id], onDelete: Restrict)
+  academicPeriod AcademicPeriod? @relation(fields: [schoolId, academicPeriodId, academicYearId], references: [schoolId, id, academicYearId], onDelete: Restrict)
+  gradingSystem  GradingSystem?  @relation(fields: [schoolId, gradingSystemId], references: [schoolId, id], onDelete: Restrict)
+
+  units          ExaminationUnit[]
+  subjects       ExaminationSubject[]
+  components     ExamComponent[]
+  scores         ExamScore[]
+  results        ExamResult[]
+  overallResults ExamOverallResult[]
+
+  @@unique([schoolId, id])
+  @@unique([schoolId, id, academicYearId])
+  @@unique([schoolId, academicYearId, nameKey])
+  @@index([schoolId, academicYearId])
+  @@map("examinations")
+}
+
+model ExaminationUnit {
+  schoolId      String @map("school_id") @db.Uuid
+  examinationId String @map("examination_id") @db.Uuid
+  unitId        String @map("unit_id") @db.Uuid
+
+  school      School        @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  examination Examination   @relation(fields: [schoolId, examinationId], references: [schoolId, id], onDelete: Cascade)
+  unit        StructureUnit @relation(fields: [schoolId, unitId], references: [schoolId, id], onDelete: Restrict)
+
+  @@id([examinationId, unitId])
+  @@map("examination_units")
+}
+
+model ExaminationSubject {
+  schoolId      String @map("school_id") @db.Uuid
+  examinationId String @map("examination_id") @db.Uuid
+  subjectId     String @map("subject_id") @db.Uuid
+
+  school      School      @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  examination Examination @relation(fields: [schoolId, examinationId], references: [schoolId, id], onDelete: Cascade)
+  subject     Subject     @relation(fields: [schoolId, subjectId], references: [schoolId, id], onDelete: Restrict)
+
+  @@id([examinationId, subjectId])
+  @@map("examination_subjects")
+}
+
+model ExamComponent {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  schoolId      String   @map("school_id") @db.Uuid
+  examinationId String   @map("examination_id") @db.Uuid
+  categoryId    String?  @map("category_id") @db.Uuid
+  name          String
+  nameKey       String   @map("name_key")
+  maxScore      Decimal  @map("max_score") @db.Decimal(7, 2)
+  /// A percentage of the subject total.
+  weight        Decimal  @db.Decimal(5, 2)
+  sortOrder     Int      @default(0) @map("sort_order")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  school      School              @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  examination Examination         @relation(fields: [schoolId, examinationId], references: [schoolId, id], onDelete: Cascade)
+  category    AssessmentCategory? @relation(fields: [schoolId, categoryId], references: [schoolId, id], onDelete: Restrict)
+
+  subjects ExamComponentSubject[]
+  scores   ExamScore[]
+
+  @@unique([schoolId, id])
+  @@unique([schoolId, id, examinationId])
+  @@unique([examinationId, nameKey])
+  @@map("exam_components")
+}
+
+model ExamComponentSubject {
+  schoolId    String @map("school_id") @db.Uuid
+  componentId String @map("component_id") @db.Uuid
+  subjectId   String @map("subject_id") @db.Uuid
+
+  school    School        @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  component ExamComponent @relation(fields: [schoolId, componentId], references: [schoolId, id], onDelete: Cascade)
+  subject   Subject       @relation(fields: [schoolId, subjectId], references: [schoolId, id], onDelete: Restrict)
+
+  @@id([componentId, subjectId])
+  @@map("exam_component_subjects")
+}
+
+model ExamScore {
+  id              String         @id @default(uuid(7)) @db.Uuid
+  schoolId        String         @map("school_id") @db.Uuid
+  examinationId   String         @map("examination_id") @db.Uuid
+  academicYearId  String         @map("academic_year_id") @db.Uuid
+  componentId     String         @map("component_id") @db.Uuid
+  subjectId       String         @map("subject_id") @db.Uuid
+  enrollmentId    String         @map("enrollment_id") @db.Uuid
+  studentId       String         @map("student_id") @db.Uuid
+  /// The class the student was in for this examination.
+  unitId          String         @map("unit_id") @db.Uuid
+  state           ExamScoreState
+  score           Decimal?       @db.Decimal(7, 2)
+  enteredByUserId String         @map("entered_by_user_id") @db.Uuid
+  updatedByUserId String         @map("updated_by_user_id") @db.Uuid
+  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  school       School        @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  examination  Examination   @relation(fields: [schoolId, examinationId, academicYearId], references: [schoolId, id, academicYearId], onDelete: Restrict)
+  component    ExamComponent @relation(fields: [schoolId, componentId, examinationId], references: [schoolId, id, examinationId], onDelete: Restrict)
+  subject      Subject       @relation(fields: [schoolId, subjectId], references: [schoolId, id], onDelete: Restrict)
+  enrollment   Enrollment    @relation(fields: [schoolId, enrollmentId, studentId, academicYearId], references: [schoolId, id, studentId, academicYearId], onDelete: Restrict)
+  unit         StructureUnit @relation(fields: [schoolId, unitId], references: [schoolId, id], onDelete: Restrict)
+  academicYear AcademicYear  @relation(fields: [academicYearId], references: [id])
+
+  @@unique([componentId, subjectId, enrollmentId])
+  @@index([schoolId, examinationId, subjectId, unitId])
+  @@index([schoolId, enrollmentId])
+  @@map("exam_scores")
+}
+
+model ExamResult {
+  id                 String           @id @default(uuid(7)) @db.Uuid
+  schoolId           String           @map("school_id") @db.Uuid
+  examinationId      String           @map("examination_id") @db.Uuid
+  academicYearId     String           @map("academic_year_id") @db.Uuid
+  subjectId          String           @map("subject_id") @db.Uuid
+  enrollmentId       String           @map("enrollment_id") @db.Uuid
+  studentId          String           @map("student_id") @db.Uuid
+  unitId             String           @map("unit_id") @db.Uuid
+  status             ExamResultStatus
+  /// Set when a score changed after the last calculation; such a result cannot move forward until recalculated.
+  stale              Boolean          @default(false)
+  total              Decimal?         @db.Decimal(7, 2)
+  gradeLabel         String?          @map("grade_label")
+  gradeDescription   String?          @map("grade_description")
+  gradePoints        Decimal?         @map("grade_points") @db.Decimal(5, 2)
+  gradeRemark        String?          @map("grade_remark")
+  gradingVersionId   String?          @map("grading_version_id") @db.Uuid
+  absentPolicy       AbsentPolicy     @map("absent_policy")
+  /// How the result was produced: each component's state, score, maximum, weight and contribution.
+  breakdown          Json
+  incompleteReasons  Json             @map("incomplete_reasons")
+  calculatedByUserId String           @map("calculated_by_user_id") @db.Uuid
+  calculatedAt       DateTime         @map("calculated_at") @db.Timestamptz(3)
+  reviewedByUserId   String?          @map("reviewed_by_user_id") @db.Uuid
+  reviewedAt         DateTime?        @map("reviewed_at") @db.Timestamptz(3)
+  approvedByUserId   String?          @map("approved_by_user_id") @db.Uuid
+  approvedAt         DateTime?        @map("approved_at") @db.Timestamptz(3)
+  finalizedByUserId  String?          @map("finalized_by_user_id") @db.Uuid
+  finalizedAt        DateTime?        @map("finalized_at") @db.Timestamptz(3)
+  correctionCount    Int              @default(0) @map("correction_count")
+  lastCorrectedAt    DateTime?        @map("last_corrected_at") @db.Timestamptz(3)
+  createdAt          DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  school         School          @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  examination    Examination     @relation(fields: [schoolId, examinationId, academicYearId], references: [schoolId, id, academicYearId], onDelete: Restrict)
+  subject        Subject         @relation(fields: [schoolId, subjectId], references: [schoolId, id], onDelete: Restrict)
+  enrollment     Enrollment      @relation(fields: [schoolId, enrollmentId, studentId, academicYearId], references: [schoolId, id, studentId, academicYearId], onDelete: Restrict)
+  unit           StructureUnit   @relation(fields: [schoolId, unitId], references: [schoolId, id], onDelete: Restrict)
+  gradingVersion GradingVersion? @relation(fields: [schoolId, gradingVersionId], references: [schoolId, id], onDelete: Restrict)
+
+  corrections  ExamResultCorrection[]
+  academicYear AcademicYear           @relation(fields: [academicYearId], references: [id])
+
+  @@unique([schoolId, id])
+  @@unique([examinationId, subjectId, enrollmentId])
+  @@index([schoolId, examinationId, subjectId, unitId])
+  @@index([schoolId, enrollmentId])
+  @@index([schoolId, studentId])
+  @@map("exam_results")
+}
+
+/// The overall result of a student in an examination, recorded when the last subject result is finalized. It keeps
+/// the grading version it was graded with, so later grading changes never alter it. Changed only by a correction.
+model ExamOverallResult {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  schoolId         String    @map("school_id") @db.Uuid
+  examinationId    String    @map("examination_id") @db.Uuid
+  academicYearId   String    @map("academic_year_id") @db.Uuid
+  enrollmentId     String    @map("enrollment_id") @db.Uuid
+  studentId        String    @map("student_id") @db.Uuid
+  unitId           String    @map("unit_id") @db.Uuid
+  subjectCount     Int       @map("subject_count")
+  total            Decimal   @db.Decimal(7, 2)
+  gradeLabel       String    @map("grade_label")
+  gradeDescription String?   @map("grade_description")
+  gradePoints      Decimal?  @map("grade_points") @db.Decimal(5, 2)
+  gradeRemark      String?   @map("grade_remark")
+  gradingVersionId String    @map("grading_version_id") @db.Uuid
+  finalizedAt      DateTime  @map("finalized_at") @db.Timestamptz(3)
+  correctionCount  Int       @default(0) @map("correction_count")
+  lastCorrectedAt  DateTime? @map("last_corrected_at") @db.Timestamptz(3)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  school         School         @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  examination    Examination    @relation(fields: [schoolId, examinationId, academicYearId], references: [schoolId, id, academicYearId], onDelete: Restrict)
+  enrollment     Enrollment     @relation(fields: [schoolId, enrollmentId, studentId, academicYearId], references: [schoolId, id, studentId, academicYearId], onDelete: Restrict)
+  unit           StructureUnit  @relation(fields: [schoolId, unitId], references: [schoolId, id], onDelete: Restrict)
+  gradingVersion GradingVersion @relation(fields: [schoolId, gradingVersionId], references: [schoolId, id], onDelete: Restrict)
+
+  @@unique([examinationId, enrollmentId])
+  @@index([schoolId, studentId])
+  @@map("exam_overall_results")
+}
+
+/// Insert-only history of corrections to finalized results.
+model ExamResultCorrection {
+  id                      String         @id @default(uuid(7)) @db.Uuid
+  schoolId                String         @map("school_id") @db.Uuid
+  resultId                String         @map("result_id") @db.Uuid
+  componentId             String         @map("component_id") @db.Uuid
+  componentName           String         @map("component_name")
+  previousState           ExamScoreState @map("previous_state")
+  previousScore           Decimal?       @map("previous_score") @db.Decimal(7, 2)
+  newState                ExamScoreState @map("new_state")
+  newScore                Decimal?       @map("new_score") @db.Decimal(7, 2)
+  previousTotal           Decimal?       @map("previous_total") @db.Decimal(7, 2)
+  previousGrade           String?        @map("previous_grade")
+  newTotal                Decimal?       @map("new_total") @db.Decimal(7, 2)
+  newGrade                String?        @map("new_grade")
+  /// The overall result of the examination before and after, when the finalized overall result existed at the time.
+  previousOverallTotal    Decimal?       @map("previous_overall_total") @db.Decimal(7, 2)
+  previousOverallGrade    String?        @map("previous_overall_grade")
+  newOverallTotal         Decimal?       @map("new_overall_total") @db.Decimal(7, 2)
+  newOverallGrade         String?        @map("new_overall_grade")
+  /// The grading version the overall grade was read with.
+  overallGradingVersionId String?        @map("overall_grading_version_id") @db.Uuid
+  reason                  String
+  correctedByUserId       String         @map("corrected_by_user_id") @db.Uuid
+  correctedAt             DateTime       @default(now()) @map("corrected_at") @db.Timestamptz(3)
+
+  school School     @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  result ExamResult @relation(fields: [schoolId, resultId], references: [schoolId, id], onDelete: Restrict)
+
+  @@index([schoolId, resultId])
+  @@map("exam_result_corrections")
+}
+
+// --- Notifications ---
+
+enum NotificationChannel {
+  IN_APP
+  EMAIL
+  SMS
+  PUSH
+
+  @@map("notification_channel")
+}
+
+enum NotificationEventStatus {
+  PENDING
+  PROCESSED
+  FAILED
+
+  @@map("notification_event_status")
+}
+
+enum DeliveryStatus {
+  PENDING
+  PROCESSING
+  SENT
+  DELIVERED
+  RETRY_SCHEDULED
+  FAILED
+  CANCELLED
+  SKIPPED
+
+  @@map("notification_delivery_status")
+}
+
+enum RecipientType {
+  USER
+  GUARDIAN
+  STUDENT
+  STAFF
+
+  @@map("notification_recipient_type")
+}
+
+/// The transactional outbox: written by the business operation that the event describes.
+model NotificationEvent {
+  id            String                  @id @default(uuid(7)) @db.Uuid
+  schoolId      String                  @map("school_id") @db.Uuid
+  type          String
+  /// Unique per school, so announcing the same fact twice creates one event.
+  dedupeKey     String                  @map("dedupe_key")
+  /// Record references and non-personal template values.
+  payload       Json
+  actorUserId   String?                 @map("actor_user_id") @db.Uuid
+  status        NotificationEventStatus @default(PENDING)
+  attempts      Int                     @default(0)
+  nextAttemptAt DateTime                @default(now()) @map("next_attempt_at") @db.Timestamptz(3)
+  processedAt   DateTime?               @map("processed_at") @db.Timestamptz(3)
+  lastError     String?                 @map("last_error")
+  createdAt     DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  school        School         @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  notifications Notification[]
+
+  @@unique([schoolId, id])
+  @@unique([schoolId, dedupeKey])
+  @@index([status, nextAttemptAt])
+  @@map("notification_events")
+}
+
+model NotificationRule {
+  schoolId        String                @map("school_id") @db.Uuid
+  eventType       String                @map("event_type")
+  enabled         Boolean
+  channels        NotificationChannel[]
+  /// Who is told: a list of audience objects, validated against the event catalogue.
+  audiences       Json
+  /// When set, email, SMS and push are released at the next multiple of this many minutes.
+  batchMinutes    Int?                  @map("batch_minutes")
+  updatedByUserId String                @map("updated_by_user_id") @db.Uuid
+  updatedAt       DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+
+  @@id([schoolId, eventType])
+  @@map("notification_rules")
+}
+
+model NotificationRecipientGroup {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  schoolId  String   @map("school_id") @db.Uuid
+  name      String
+  nameKey   String   @map("name_key")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  school  School                    @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  members NotificationGroupMember[]
+
+  @@unique([schoolId, id])
+  @@unique([schoolId, nameKey])
+  @@map("notification_recipient_groups")
+}
+
+model NotificationGroupMember {
+  schoolId     String @map("school_id") @db.Uuid
+  groupId      String @map("group_id") @db.Uuid
+  membershipId String @map("membership_id") @db.Uuid
+
+  school     School                     @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  group      NotificationRecipientGroup @relation(fields: [schoolId, groupId], references: [schoolId, id], onDelete: Cascade)
+  membership SchoolMembership           @relation(fields: [schoolId, membershipId], references: [schoolId, id], onDelete: Restrict)
+
+  @@id([groupId, membershipId])
+  @@map("notification_group_members")
+}
+
+model NotificationTemplate {
+  id        String              @id @default(uuid(7)) @db.Uuid
+  schoolId  String              @map("school_id") @db.Uuid
+  eventType String              @map("event_type")
+  channel   NotificationChannel
+  name      String
+  active    Boolean             @default(false)
+  createdAt DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  school   School                        @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  versions NotificationTemplateVersion[]
+
+  @@unique([schoolId, id])
+  @@unique([schoolId, eventType, channel])
+  @@map("notification_templates")
+}
+
+/// Immutable.
+model NotificationTemplateVersion {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  schoolId        String   @map("school_id") @db.Uuid
+  templateId      String   @map("template_id") @db.Uuid
+  version         Int
+  subject         String
+  body            String
+  createdByUserId String   @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  template   NotificationTemplate   @relation(fields: [schoolId, templateId], references: [schoolId, id], onDelete: Restrict)
+  deliveries NotificationDelivery[]
+
+  @@unique([schoolId, id])
+  @@unique([templateId, version])
+  @@map("notification_template_versions")
+}
+
+model Notification {
+  id              String        @id @default(uuid(7)) @db.Uuid
+  schoolId        String        @map("school_id") @db.Uuid
+  eventId         String        @map("event_id") @db.Uuid
+  eventType       String        @map("event_type")
+  category        String
+  recipientType   RecipientType @map("recipient_type")
+  /// The user, person or staff record addressed.
+  recipientRefId  String        @map("recipient_ref_id") @db.Uuid
+  recipientUserId String?       @map("recipient_user_id") @db.Uuid
+  /// Snapshot, so history reads the same after records change.
+  recipientName   String        @map("recipient_name")
+  title           String
+  body            String
+  inApp           Boolean       @default(false) @map("in_app")
+  mandatory       Boolean       @default(false)
+  readAt          DateTime?     @map("read_at") @db.Timestamptz(3)
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  school     School                 @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  event      NotificationEvent      @relation(fields: [schoolId, eventId], references: [schoolId, id], onDelete: Restrict)
+  user       User?                  @relation(fields: [recipientUserId], references: [id], onDelete: Restrict)
+  deliveries NotificationDelivery[]
+
+  @@unique([schoolId, id])
+  @@unique([eventId, recipientType, recipientRefId])
+  @@index([recipientUserId, inApp, createdAt])
+  @@index([schoolId, createdAt])
+  @@map("notifications")
+}
+
+model NotificationDelivery {
+  id                String              @id @default(uuid(7)) @db.Uuid
+  schoolId          String              @map("school_id") @db.Uuid
+  notificationId    String              @map("notification_id") @db.Uuid
+  channel           NotificationChannel
+  status            DeliveryStatus
+  skipReason        String?             @map("skip_reason")
+  templateVersionId String?             @map("template_version_id") @db.Uuid
+  subject           String
+  /// Erased for external channels after the retention period.
+  body              String?
+  attempts          Int                 @default(0)
+  nextAttemptAt     DateTime?           @map("next_attempt_at") @db.Timestamptz(3)
+  lastAttemptAt     DateTime?           @map("last_attempt_at") @db.Timestamptz(3)
+  claimToken        String?             @map("claim_token") @db.Uuid
+  leaseExpiresAt    DateTime?           @map("lease_expires_at") @db.Timestamptz(3)
+  provider          String?
+  providerReference String?             @map("provider_reference")
+  sentAt            DateTime?           @map("sent_at") @db.Timestamptz(3)
+  deliveredAt       DateTime?           @map("delivered_at") @db.Timestamptz(3)
+  failureCategory   String?             @map("failure_category")
+  failureDetail     String?             @map("failure_detail")
+  /// A masked form of the address used, for troubleshooting.
+  destinationHint   String?             @map("destination_hint")
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  notification    Notification                  @relation(fields: [schoolId, notificationId], references: [schoolId, id], onDelete: Restrict)
+  templateVersion NotificationTemplateVersion?  @relation(fields: [schoolId, templateVersionId], references: [schoolId, id], onDelete: Restrict)
+  attemptLog      NotificationDeliveryAttempt[]
+
+  @@unique([schoolId, id])
+  @@unique([notificationId, channel])
+  @@index([status, nextAttemptAt])
+  @@index([schoolId, createdAt])
+  @@map("notification_deliveries")
+}
+
+/// Insert-only.
+model NotificationDeliveryAttempt {
+  id                String   @id @default(uuid(7)) @db.Uuid
+  schoolId          String   @map("school_id") @db.Uuid
+  deliveryId        String   @map("delivery_id") @db.Uuid
+  attempt           Int
+  startedAt         DateTime @map("started_at") @db.Timestamptz(3)
+  finishedAt        DateTime @default(now()) @map("finished_at") @db.Timestamptz(3)
+  outcome           String
+  failureCategory   String?  @map("failure_category")
+  detail            String?
+  providerReference String?  @map("provider_reference")
+
+  delivery NotificationDelivery @relation(fields: [schoolId, deliveryId], references: [schoolId, id], onDelete: Restrict)
+
+  @@index([schoolId, deliveryId])
+  @@map("notification_delivery_attempts")
+}
+
+model NotificationPreference {
+  userId   String              @map("user_id") @db.Uuid
+  schoolId String              @map("school_id") @db.Uuid
+  /// An event category, or "*" for all.
+  category String
+  channel  NotificationChannel
+  enabled  Boolean
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+
+  @@id([userId, schoolId, category, channel])
+  @@map("notification_preferences")
+}
+
+/// A browser's push subscription. The endpoint and keys are encrypted; the hash finds duplicates.
+model PushSubscription {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  endpointHash String    @unique @map("endpoint_hash")
+  secret       String
+  label        String?
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  revokedAt    DateTime? @map("revoked_at") @db.Timestamptz(3)
+  revokeReason String?   @map("revoke_reason")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("push_subscriptions")
+}
+
+enum ContactSubject {
+  PERSON
+  STAFF
+  ADDRESS
+
+  @@map("notification_contact_subject")
+}
+
+enum PreferenceSource {
+  ADMINISTRATOR
+  UNSUBSCRIBE_LINK
+  SMS_REPLY
+
+  @@map("notification_preference_source")
+}
+
+/// Whether a contact, who need not have an account, may be sent email or SMS. An ADDRESS subject is a hash of an
+/// email address or phone number; with no school it applies everywhere (an SMS STOP reply to the shared sender).
+model ContactPreference {
+  id          String              @id @default(uuid(7)) @db.Uuid
+  /// The school id, or `*` for every school.
+  scopeKey    String              @map("scope_key")
+  schoolId    String?             @map("school_id") @db.Uuid
+  subjectType ContactSubject      @map("subject_type")
+  subjectKey  String              @map("subject_key")
+  channel     NotificationChannel
+  allowed     Boolean
+  source      PreferenceSource
+  actorUserId String?             @map("actor_user_id") @db.Uuid
+  updatedAt   DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  school School? @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+
+  @@unique([scopeKey, subjectType, subjectKey, channel])
+  @@map("notification_contact_preferences")
+}
+
+/// Insert-only history of the above.
+model ContactPreferenceChange {
+  id                String              @id @default(uuid(7)) @db.Uuid
+  schoolId          String?             @map("school_id") @db.Uuid
+  subjectType       ContactSubject      @map("subject_type")
+  subjectKey        String              @map("subject_key")
+  channel           NotificationChannel
+  allowed           Boolean
+  source            PreferenceSource
+  actorUserId       String?             @map("actor_user_id") @db.Uuid
+  note              String?
+  /// The gateway's id of an inbound message, so a redelivery is applied once.
+  providerMessageId String?             @unique @map("provider_message_id")
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  school School? @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+
+  @@index([subjectType, subjectKey])
+  @@map("notification_contact_preference_changes")
+}
+
+/// The token in an email's unsubscribe link, stored as a hash. It can only turn that recipient's email off.
+model UnsubscribeLink {
+  tokenHash     String        @id @map("token_hash")
+  schoolId      String        @map("school_id") @db.Uuid
+  recipientType RecipientType @map("recipient_type")
+  recipientRef  String        @map("recipient_ref") @db.Uuid
+  addressHash   String        @map("address_hash")
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt     DateTime      @map("expires_at") @db.Timestamptz(3)
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+
+  @@index([expiresAt])
+  @@map("notification_unsubscribe_links")
+}
+
+enum ImportType {
+  STUDENTS
+  GUARDIANS
+  STAFF
+  ENROLLMENTS
+  FEE_CONFIGURATIONS
+  FEE_ASSIGNMENTS
+  FEE_PAYMENTS
+  ATTENDANCE
+  EXAM_SCORES
+
+  @@map("import_type")
+}
+
+enum ImportStatus {
+  UPLOADED
+  MAPPING_REQUIRED
+  VALIDATING
+  READY_FOR_REVIEW
+  VALIDATION_FAILED
+  APPROVED
+  PROCESSING
+  COMPLETED
+  COMPLETED_WITH_ERRORS
+  FAILED
+  CANCELLED
+
+  @@map("import_status")
+}
+
+enum ImportRowStatus {
+  PENDING
+  VALID
+  INVALID
+  DUPLICATE
+  CONFLICT
+  REVIEW
+
+  @@map("import_row_status")
+}
+
+enum ImportRowResult {
+  CREATED
+  UPDATED
+  SKIPPED
+  FAILED
+
+  @@map("import_row_result")
+}
+
+enum ExportStatus {
+  QUEUED
+  PROCESSING
+  READY
+  FAILED
+  EXPIRED
+
+  @@map("export_status")
+}
+
+/// One uploaded file and what became of it. Never deleted.
+model ImportJob {
+  id               String       @id @default(uuid(7)) @db.Uuid
+  schoolId         String       @map("school_id") @db.Uuid
+  type             ImportType
+  status           ImportStatus @default(UPLOADED)
+  fileName         String       @map("file_name")
+  format           String
+  encoding         String?
+  sizeBytes        Int          @map("size_bytes")
+  sha256           String
+  storageKey       String       @unique @map("storage_key")
+  headers          Json
+  mode             String       @default("CREATE_ONLY")
+  options          Json         @default("{}")
+  mapping          Json         @default("{}")
+  schemaVersion    Int          @map("schema_version")
+  /// Counts from the last validation.
+  summary          Json         @default("{}")
+  /// Goes up with every change to what would be imported; approval names the one reviewed.
+  revision         Int          @default(1)
+  totalRows        Int          @map("total_rows")
+  processedRows    Int          @default(0) @map("processed_rows")
+  createdCount     Int          @default(0) @map("created_count")
+  updatedCount     Int          @default(0) @map("updated_count")
+  skippedCount     Int          @default(0) @map("skipped_count")
+  failedCount      Int          @default(0) @map("failed_count")
+  attempts         Int          @default(0)
+  errorSummary     String?      @map("error_summary")
+  uploadedByUserId String       @map("uploaded_by_user_id") @db.Uuid
+  uploadedAt       DateTime     @default(now()) @map("uploaded_at") @db.Timestamptz(3)
+  approvedByUserId String?      @map("approved_by_user_id") @db.Uuid
+  approvedAt       DateTime?    @map("approved_at") @db.Timestamptz(3)
+  completedAt      DateTime?    @map("completed_at") @db.Timestamptz(3)
+  /// The source file and row contents were removed under the retention period.
+  purgedAt         DateTime?    @map("purged_at") @db.Timestamptz(3)
+  updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  school School        @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  rows   ImportRow[]
+  events ImportEvent[]
+
+  @@unique([schoolId, id])
+  @@index([schoolId, uploadedAt])
+  @@index([status])
+  @@map("import_jobs")
+}
+
+model ImportRow {
+  schoolId    String           @map("school_id") @db.Uuid
+  importId    String           @map("import_id") @db.Uuid
+  /// The line in the source sheet (the header is line 1).
+  number      Int
+  /// The source values as text, in header order.
+  cells       Json
+  corrections Json?
+  decision    Json?
+  status      ImportRowStatus  @default(PENDING)
+  action      String?
+  messages    Json             @default("[]")
+  result      ImportRowResult?
+  entityId    String?          @map("entity_id") @db.Uuid
+
+  job ImportJob @relation(fields: [schoolId, importId], references: [schoolId, id], onDelete: Restrict)
+
+  @@id([importId, number])
+  @@index([importId, status])
+  @@map("import_rows")
+}
+
+/// Every change of state, kept.
+model ImportEvent {
+  id          String        @id @default(uuid(7)) @db.Uuid
+  schoolId    String        @map("school_id") @db.Uuid
+  importId    String        @map("import_id") @db.Uuid
+  fromStatus  ImportStatus? @map("from_status")
+  toStatus    ImportStatus  @map("to_status")
+  actorUserId String?       @map("actor_user_id") @db.Uuid
+  note        String?
+  occurredAt  DateTime      @default(now()) @map("occurred_at") @db.Timestamptz(3)
+
+  job ImportJob @relation(fields: [schoolId, importId], references: [schoolId, id], onDelete: Restrict)
+
+  @@index([importId, occurredAt])
+  @@map("import_events")
+}
+
+model ImportMappingTemplate {
+  id            String     @id @default(uuid(7)) @db.Uuid
+  schoolId      String     @map("school_id") @db.Uuid
+  type          ImportType
+  name          String
+  nameKey       String     @map("name_key")
+  mapping       Json
+  schemaVersion Int        @map("schema_version")
+  createdAt     DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+
+  @@unique([schoolId, type, nameKey])
+  @@map("import_mapping_templates")
+}
+
+model ExportJob {
+  id                String       @id @default(uuid(7)) @db.Uuid
+  schoolId          String       @map("school_id") @db.Uuid
+  /// A dataset key, or FULL_SCHOOL.
+  kind              String
+  format            String
+  filters           Json         @default("{}")
+  status            ExportStatus @default(QUEUED)
+  fileName          String?      @map("file_name")
+  storageKey        String?      @unique @map("storage_key")
+  sizeBytes         Int?         @map("size_bytes")
+  sha256            String?
+  recordCount       Int?         @map("record_count")
+  error             String?
+  attempts          Int          @default(0)
+  requestedByUserId String       @map("requested_by_user_id") @db.Uuid
+  requestedAt       DateTime     @default(now()) @map("requested_at") @db.Timestamptz(3)
+  completedAt       DateTime?    @map("completed_at") @db.Timestamptz(3)
+  expiresAt         DateTime?    @map("expires_at") @db.Timestamptz(3)
+  downloadCount     Int          @default(0) @map("download_count")
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+
+  @@unique([schoolId, id])
+  @@index([schoolId, requestedAt])
+  @@index([status])
+  @@map("export_jobs")
+}
+
+enum AccountTokenPurpose {
+  PASSWORD_RESET
+  EMAIL_VERIFICATION
+
+  @@map("account_token_purpose")
+}
+
+/// A single-use emailed secret. Only its hash is kept. It is bound to the address it was sent to.
+model AccountToken {
+  id           String              @id @default(uuid(7)) @db.Uuid
+  userId       String              @map("user_id") @db.Uuid
+  purpose      AccountTokenPurpose
+  email        String
+  tokenHash    String              @unique @map("token_hash")
+  createdAt    DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt    DateTime            @map("expires_at") @db.Timestamptz(3)
+  consumedAt   DateTime?           @map("consumed_at") @db.Timestamptz(3)
+  /// Set when a newer token, or a change to the account, made this one unusable.
+  supersededAt DateTime?           @map("superseded_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId, purpose, createdAt])
+  @@map("account_tokens")
+}
+
+enum AdminTransferStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  CANCELLED
+  EXPIRED
+
+  @@map("admin_transfer_status")
+}
+
+/// A proposed change of a school's primary administrator, waiting for the recipient to accept it. A school has
+/// at most one pending at a time (partial unique index in the migration).
+model PrimaryAdminTransfer {
+  id                    String              @id @default(uuid(7)) @db.Uuid
+  schoolId              String              @map("school_id") @db.Uuid
+  fromUserId            String              @map("from_user_id") @db.Uuid
+  toUserId              String              @map("to_user_id") @db.Uuid
+  toMembershipId        String              @map("to_membership_id") @db.Uuid
+  initiatedByUserId     String              @map("initiated_by_user_id") @db.Uuid
+  byPlatform            Boolean             @default(false) @map("by_platform")
+  keepAdministratorRole Boolean             @map("keep_administrator_role")
+  status                AdminTransferStatus @default(PENDING)
+  createdAt             DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt             DateTime            @map("expires_at") @db.Timestamptz(3)
+  resolvedAt            DateTime?           @map("resolved_at") @db.Timestamptz(3)
+  resolvedByUserId      String?             @map("resolved_by_user_id") @db.Uuid
+
+  school       School           @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  toMembership SchoolMembership @relation(fields: [schoolId, toMembershipId], references: [schoolId, id], onDelete: Restrict)
+  toUser       User             @relation("TransferTo", fields: [toUserId], references: [id], onDelete: Restrict)
+  initiatedBy  User             @relation("TransferBy", fields: [initiatedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([schoolId])
+  @@index([toUserId])
+  @@map("primary_admin_transfers")
+}

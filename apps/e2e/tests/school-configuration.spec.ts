@@ -1,0 +1,517 @@
+import { expect, test } from '@playwright/test';
+import {
+  type Actor,
+  alertOf,
+  approvedSchool,
+  csrf,
+  field,
+  newActor,
+  open,
+  PNG,
+  signInAsAdmin,
+  signUp,
+  tag,
+} from './support';
+
+/**
+ * One school's administrator configuring it from the first visit to opening
+ * it: settings, logo, academic years and periods, structure, subjects and the
+ * checklist that ties them together.
+ */
+test.describe.configure({ mode: 'serial' });
+
+let owner: Actor;
+let platform: Actor;
+let base = '';
+let schoolName = '';
+let schoolId = '';
+
+test.beforeAll(async ({ browser }) => {
+  const made = await approvedSchool(browser);
+  owner = made.registrant;
+  platform = made.platform;
+  base = made.base;
+  schoolName = made.school.name;
+  schoolId = base.split('/').pop()!;
+});
+test.afterAll(async () => {
+  await owner?.context.close();
+  await platform?.context.close();
+});
+
+const checklist = (page: import('@playwright/test').Page) => page.getByRole('list', { name: 'Setup checklist' }).filter({ visible: true });
+const item = (page: import('@playwright/test').Page, label: string) => checklist(page).getByRole('listitem').filter({ hasText: label });
+
+test.describe('setup checklist', () => {
+  test('starts with what is required, what is recommended, and what the platform handles', async () => {
+    const { page } = owner;
+    await open(page, base);
+    await expect(page.getByText('2 of 6 required steps done.')).toBeVisible();
+    await expect(item(page, 'The primary administrator has taken up the school')).toContainText('Done');
+    await expect(item(page, 'School profile confirmed')).toContainText('To do');
+    await expect(item(page, 'An academic year is active or upcoming')).toContainText('To do');
+    await expect(item(page, 'The academic structure is defined')).toContainText('To do');
+    await expect(item(page, 'Subjects are set up')).toContainText('Recommended');
+    await expect(page.getByRole('button', { name: 'Finish setup and open the school' })).toBeDisabled();
+    await expect(page.getByText('Available when every required item above is done.')).toBeVisible();
+  });
+
+  test('has a section for each area, all inside the school, from the home page', async () => {
+    const { page } = owner;
+    await open(page, '/');
+    await page.getByRole('link', { name: schoolName }).click();
+    const nav = page.getByRole('navigation', { name: 'School' });
+    for (const name of ['Setup', 'Settings', 'Academic years', 'Structure', 'Subjects', 'History']) {
+      await expect(nav.getByRole('link', { name })).toBeVisible();
+    }
+    await nav.getByRole('link', { name: 'Settings' }).click();
+    await expect(page.getByRole('heading', { name: 'School settings' })).toBeVisible();
+    await expect(nav.getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page');
+  });
+});
+
+test.describe('school settings', () => {
+  test('shows platform-managed identity as read-only, with regional defaults from the registration', async () => {
+    const { page } = owner;
+    await open(page, `${base}/settings`);
+    await expect(field(page, 'Registered name')).toHaveValue(schoolName);
+    await expect(field(page, 'Registered name')).toBeDisabled();
+    await expect(field(page, 'Status')).toBeDisabled();
+    await expect(field(page, 'Time zone')).toHaveValue('Africa/Accra');
+    await expect(field(page, 'Default currency')).toHaveValue('GHS');
+    await expect(field(page, 'Date format')).toHaveValue('DD/MM/YYYY');
+    await expect(field(page, 'Region')).not.toHaveValue('');
+  });
+
+  test('names the field when a value is invalid, and keeps what was typed', async () => {
+    const { page } = owner;
+    await field(page, 'Default currency').fill('CEDI');
+    await field(page, 'Accent colour').fill('blue');
+    await field(page, 'Time zone').fill('Mars/Olympus');
+    await page.getByRole('button', { name: 'Save settings' }).click();
+    await expect(page.getByText('Use a three-letter currency code, like GHS')).toBeVisible();
+    await expect(page.getByText('Use a colour like #1a73e8')).toBeVisible();
+    await expect(page.getByText('Choose a time zone from the list, like Africa/Accra')).toBeVisible();
+    await expect(alertOf(page).filter({ hasText: 'Check the highlighted fields.' })).toBeVisible();
+    await expect(field(page, 'Default currency')).toHaveValue('CEDI');
+  });
+
+  test('saves valid settings, which confirms the profile and ticks the checklist', async () => {
+    const { page } = owner;
+    await field(page, 'Default currency').fill('ghs');
+    await field(page, 'Accent colour').fill('#1a73e8');
+    await field(page, 'Time zone').fill('Africa/Accra');
+    await field(page, 'Name used day to day').fill('Bright Academy');
+    await field(page, 'Motto').fill('Light and truth');
+    await page.getByRole('button', { name: 'Save settings' }).click();
+    await expect(page.getByText('Settings saved.')).toBeVisible();
+    await expect(field(page, 'Default currency')).toHaveValue('GHS');
+
+    // The school's header now shows the short name and accent.
+    await expect(page.getByText('Bright Academy', { exact: true }).first()).toBeVisible();
+    await open(page, base);
+    await expect(item(page, 'School profile confirmed')).toContainText('Done');
+  });
+
+  test('says what is missing when something required is cleared', async () => {
+    const { page } = owner;
+    await open(page, `${base}/settings`);
+    await field(page, 'Town or city').fill('');
+    await page.getByRole('button', { name: 'Save settings' }).click();
+    await expect(page.getByText('Needed before setup can be finished:')).toBeVisible();
+    await expect(page.getByRole('listitem').filter({ hasText: /^Town$/ })).toBeVisible();
+    await open(page, base);
+    await expect(item(page, 'School profile confirmed')).toContainText('Still needed: town');
+
+    await open(page, `${base}/settings`);
+    await field(page, 'Town or city').fill('Accra');
+    await page.getByRole('button', { name: 'Save settings' }).click();
+    await expect(page.getByText('Settings saved.')).toBeVisible();
+    await expect(page.getByText('Needed before setup can be finished:')).toHaveCount(0);
+  });
+
+  test('uploads, shows, refuses bad files for, and removes the logo', async () => {
+    const { page } = owner;
+    await open(page, `${base}/settings`);
+    await page.locator('#logo-file').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: PNG });
+    await expect(page.getByAltText('Current school logo')).toBeVisible();
+    await expect(page.getByAltText('Bright Academy logo')).toBeVisible();
+
+    // The logo is served by the API to members only.
+    const served = await page.request.get(`/api/schools/${schoolId}/logo`);
+    expect(served.status()).toBe(200);
+    expect(Buffer.from(await served.body()).equals(PNG)).toBe(true);
+
+    await page.locator('#logo-file').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('not an image') });
+    await expect(alertOf(page).filter({ hasText: 'Choose a PNG or JPEG image.' })).toBeVisible();
+    // An image in name only is refused by the server, whatever the browser says.
+    await page.locator('#logo-file').setInputFiles({ name: 'fake.png', mimeType: 'image/png', buffer: Buffer.from('this is not a png') });
+    await expect(alertOf(page).filter({ hasText: 'The file is not a valid PNG or JPEG image' })).toBeVisible();
+    await expect(page.getByAltText('Current school logo')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Remove logo' }).click();
+    await expect(page.getByText('No logo yet.')).toBeVisible();
+    await expect(page.getByAltText('Bright Academy logo')).toHaveCount(0);
+  });
+});
+
+test.describe('academic years and periods', () => {
+  test('suggests the name from the dates, and refuses dates that make no sense', async () => {
+    const { page } = owner;
+    await open(page, `${base}/academic-years`);
+    await expect(page.getByText('No academic years yet.')).toBeVisible();
+
+    await field(page, 'Starts').fill('2026-09-01');
+    await field(page, 'Ends').fill('2026-06-01');
+    await expect(field(page, 'Name')).toHaveValue('2026');
+    await page.getByRole('button', { name: 'Add academic year' }).click();
+    await expect(page.getByText('The end date must be after the start date')).toBeVisible();
+
+    await field(page, 'Ends').fill('2027-07-31');
+    await expect(field(page, 'Name')).toHaveValue('2026/2027');
+    await page.getByRole('button', { name: 'Add academic year' }).click();
+    await expect(page.getByRole('list', { name: 'Academic years' }).getByRole('link', { name: '2026/2027' })).toBeVisible();
+    await expect(page.getByText('Draft', { exact: true })).toBeVisible();
+  });
+
+  test('refuses an overlapping year and a repeated name, saying which year it clashes with', async () => {
+    const { page } = owner;
+    await page.getByRole('button', { name: 'Add academic year' }).click();
+    await field(page, 'Starts').fill('2027-06-01');
+    await field(page, 'Ends').fill('2028-05-31');
+    await page.getByRole('button', { name: 'Add academic year' }).click();
+    await expect(alertOf(page).filter({ hasText: /overlap 2026\/2027/ })).toBeVisible();
+
+    await field(page, 'Starts').fill('2027-09-01');
+    await field(page, 'Name').fill('2026/2027');
+    await page.getByRole('button', { name: 'Add academic year' }).click();
+    await expect(alertOf(page).filter({ hasText: 'already exists' })).toBeVisible();
+    await page.getByRole('button', { name: 'Cancel' }).click();
+  });
+
+  test('adds periods inside the year, and refuses ones that overlap or fall outside it', async () => {
+    const { page } = owner;
+    await page.getByRole('link', { name: '2026/2027' }).click();
+    await expect(page.getByRole('heading', { name: '2026/2027', level: 1 })).toBeVisible();
+    const add = async (name: string, start: string, end: string) => {
+      await field(page, 'Period name').fill(name);
+      await field(page, 'Starts').last().fill(start);
+      await field(page, 'Ends').last().fill(end);
+      await page.getByRole('button', { name: 'Add period' }).click();
+    };
+
+    const periods = page.getByRole('list', { name: 'Periods' });
+    await add('Term 1', '2026-09-01', '2026-12-15');
+    await expect(periods.getByText('Term 1')).toBeVisible();
+    await add('Term 2', '2027-01-05', '2027-04-02');
+    await expect(periods.getByText('Term 2')).toBeVisible();
+    await add('Term 3', '2027-04-20', '2027-07-31');
+    await expect(periods.getByText('Term 3')).toBeVisible();
+    await expect(page.getByRole('list', { name: 'Periods' }).getByRole('listitem')).toHaveCount(3);
+
+    await add('Break', '2026-12-10', '2026-12-20');
+    await expect(alertOf(page).filter({ hasText: /overlap Term 1/ })).toBeVisible();
+    await add('Summer', '2027-08-05', '2027-09-30');
+    await expect(page.getByText(/Must be on or before the end of 2026\/2027/)).toBeVisible();
+    await add('term 1', '2027-05-01', '2027-05-02');
+    await expect(alertOf(page).filter({ hasText: 'already has a period called "Term 1"' })).toBeVisible();
+  });
+
+  test('edits and removes a period', async () => {
+    const { page } = owner;
+    await page.getByRole('button', { name: 'Edit Term 3' }).click();
+    await field(page, 'Period name').first().fill('Summer term');
+    await page.getByRole('button', { name: 'Save period' }).click();
+    await expect(page.getByRole('list', { name: 'Periods' }).getByText('Summer term')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Delete Summer term' }).click();
+    await expect(page.getByRole('list', { name: 'Periods' }).getByRole('listitem')).toHaveCount(2);
+  });
+
+  test('cannot shrink the year past its periods, but can be renamed', async () => {
+    const { page } = owner;
+    await field(page, 'Starts').first().fill('2026-10-01');
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    await expect(alertOf(page).filter({ hasText: /period\(s\) of this year would fall outside the new dates/ })).toBeVisible();
+    await field(page, 'Starts').first().fill('2026-09-01');
+    await field(page, 'Name', { exact: true }).first().fill('Academic year 2026/27');
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    await expect(page.getByText('Saved.')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Academic year 2026/27', level: 1 })).toBeVisible();
+  });
+
+  test('activating the year moves it forward, and ticks the checklist', async () => {
+    const { page } = owner;
+    await page.getByRole('button', { name: 'Activate' }).click();
+    await expect(page.getByText('Active', { exact: true }).first()).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Activate' })).toHaveCount(0);
+    await open(page, base);
+    await expect(item(page, 'An academic year is active or upcoming')).toContainText('Done');
+    await expect(item(page, 'Academic periods are set for the current year')).toContainText('Done');
+  });
+
+  test('allows only one active year, naming the one in the way', async () => {
+    const { page } = owner;
+    await open(page, `${base}/academic-years`);
+    await page.getByRole('button', { name: 'Add academic year' }).click();
+    await field(page, 'Starts').fill('2027-09-01');
+    await field(page, 'Ends').fill('2028-07-31');
+    await page.getByRole('button', { name: 'Add academic year' }).click();
+    await page.getByRole('link', { name: '2027/2028' }).click();
+    await page.getByRole('button', { name: 'Activate' }).click();
+    await expect(alertOf(page).filter({ hasText: 'Academic year 2026/27 is still active' })).toBeVisible();
+    await page.getByRole('button', { name: 'Mark as upcoming' }).click();
+    await expect(page.getByText('Upcoming', { exact: true }).first()).toBeVisible();
+    await page.getByRole('button', { name: 'Back to draft' }).click();
+    await page.getByRole('button', { name: 'Delete' }).click();
+    await expect(page.getByText('so it will be removed for good')).toBeVisible();
+    await page.getByRole('button', { name: 'Yes, continue' }).click();
+    await expect(page.getByRole('heading', { name: 'Academic years' })).toBeVisible();
+    await expect(page.getByRole('link', { name: '2027/2028' })).toHaveCount(0);
+  });
+});
+
+test.describe('academic structure', () => {
+  test('lets the school name its own tiers, and mark classes as repeating each year', async () => {
+    const { page } = owner;
+    await open(page, `${base}/structure`);
+    await expect(page.getByText('No tiers yet.')).toBeVisible();
+
+    await field(page, 'Tier name').fill('Grade');
+    await page.getByRole('button', { name: 'Add tier' }).click();
+    await expect(page.getByRole('list', { name: 'Tiers' }).getByText('Grade', { exact: false })).toBeVisible();
+    await field(page, 'Tier name').fill('Class');
+    await field(page, 'Plural').fill('Classes');
+    await page.getByLabel('Set up afresh for each academic year').check();
+    await page.getByRole('button', { name: 'Add tier' }).click();
+    await expect(page.getByRole('heading', { name: 'Classes' })).toBeVisible();
+
+    await field(page, 'Tier name').fill('grade');
+    await page.getByRole('button', { name: 'Add tier' }).click();
+    await expect(alertOf(page).filter({ hasText: 'A tier called "grade" already exists' })).toBeVisible();
+  });
+
+  test('adds grades and a class that sits under two of them', async () => {
+    const { page } = owner;
+    for (const name of ['Grade 1', 'Grade 2']) {
+      await field(page, 'Grade name').fill(name);
+      await page.getByRole('button', { name: 'Add grade' }).click();
+      await expect(page.getByRole('list', { name: 'Grades' }).getByText(name, { exact: true })).toBeVisible();
+    }
+    await field(page, 'Grade name').fill('Grade 1');
+    await page.getByRole('button', { name: 'Add grade' }).click();
+    await expect(alertOf(page).filter({ hasText: '"Grade 1" already exists' })).toBeVisible();
+
+    await field(page, 'Class name').fill('1/2 Combined');
+    const form = page.getByRole('form', { name: 'New class' }).filter({ visible: true });
+    await form.getByLabel('Grade 1').check();
+    await form.getByLabel('Grade 2').check();
+    await form.getByRole('button', { name: 'Add class' }).click();
+    const classes = page.getByRole('list', { name: 'Classes' });
+    await expect(classes.getByText('Under Grade 1 and Grade 2')).toBeVisible();
+  });
+
+  test('changes where a class sits, and archives rather than deletes what is in use', async () => {
+    const { page } = owner;
+    await page.getByRole('button', { name: 'Edit 1/2 Combined' }).click();
+    const edit = page.getByRole('form', { name: 'Edit 1/2 Combined' });
+    await edit.getByLabel('Grade 2').uncheck();
+    await edit.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByRole('list', { name: 'Classes' }).getByText('Under Grade 1', { exact: true })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Delete Grade 1' }).click();
+    await expect(page.getByText(/has 1 unit\(s\) under it/)).toBeVisible();
+    await page.getByRole('button', { name: 'Archive Grade 1' }).click();
+    await expect(page.getByRole('list', { name: 'Grades' }).getByText('Archived', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Restore Grade 1' }).click();
+    await expect(page.getByRole('list', { name: 'Grades' }).getByText('Archived', { exact: true })).toHaveCount(0);
+  });
+
+  test('refuses a tier order that would put a unit above its own parent', async () => {
+    const { page } = owner;
+    await page.getByRole('button', { name: 'Edit tier Grade' }).click();
+    await field(page, 'Order').fill('5');
+    await page.getByRole('button', { name: 'Save tier' }).click();
+    await expect(alertOf(page).filter({ hasText: /would put .* above/ })).toBeVisible();
+    await page.getByRole('button', { name: 'Cancel' }).click();
+  });
+
+  test('ticks the structure on the checklist', async () => {
+    const { page } = owner;
+    await open(page, base);
+    await expect(item(page, 'The academic structure is defined')).toContainText('Done');
+  });
+});
+
+test.describe('subjects', () => {
+  test('creates categories and subjects, with unique names and codes', async () => {
+    const { page } = owner;
+    await open(page, `${base}/subjects`);
+    await expect(page.getByText('No subjects yet.')).toBeVisible();
+
+    await field(page, 'New category').fill('Sciences');
+    await page.getByRole('button', { name: 'Add category' }).click();
+    await expect(page.getByRole('list', { name: 'Categories' }).getByText('Sciences')).toBeVisible();
+
+    await field(page, 'Subject name').fill('Mathematics');
+    await field(page, 'Code (optional)').fill('MATH');
+    await field(page, 'Category').selectOption({ label: 'Sciences' });
+    await page.getByRole('button', { name: 'Add subject' }).click();
+    await expect(page.getByRole('list', { name: 'Subjects' }).getByText('Mathematics')).toBeVisible();
+
+    await field(page, 'Subject name').fill('Further Mathematics');
+    await field(page, 'Code (optional)').fill('math');
+    await page.getByRole('button', { name: 'Add subject' }).click();
+    await expect(alertOf(page).filter({ hasText: 'The code "math" is already used by another subject' })).toBeVisible();
+
+    await field(page, 'Subject name').fill('French');
+    await field(page, 'Code (optional)').fill('');
+    await page.getByRole('button', { name: 'Add subject' }).click();
+    await expect(page.getByRole('list', { name: 'Subjects' }).getByText('French')).toBeVisible();
+  });
+
+  test('offers a subject only where it is taught', async () => {
+    const { page } = owner;
+    await page.getByRole('button', { name: 'Where Mathematics is taught' }).click();
+    await expect(page.getByText('Nowhere yet.')).toBeVisible();
+    const panel = page.getByRole('listitem').filter({ hasText: 'Mathematics' }).filter({ has: page.getByText('Taught in') }).first();
+    await panel.getByLabel('Grade 1').check();
+    await panel.getByLabel('Grade 2').check();
+    await panel.getByRole('button', { name: 'Offer here' }).click();
+    await expect(page.getByRole('list', { name: 'Where Mathematics is taught' }).getByRole('listitem')).toHaveCount(2);
+
+    await page.getByRole('button', { name: 'Stop teaching Mathematics in Grade 2' }).click();
+    await expect(page.getByRole('list', { name: 'Where Mathematics is taught' }).getByRole('listitem')).toHaveCount(1);
+    await page.getByRole('button', { name: 'Make elective' }).click();
+    await expect(page.getByRole('list', { name: 'Where Mathematics is taught' }).getByText('Elective')).toBeVisible();
+
+    // French is not taught anywhere, and the list says so.
+    await expect(page.getByText('Not offered anywhere yet')).toBeVisible();
+  });
+
+  test('keeps a subject that is in use, making it inactive instead of deleting it', async () => {
+    const { page } = owner;
+    await page.getByRole('button', { name: 'Edit Mathematics' }).click();
+    await page.getByRole('button', { name: 'Delete' }).click();
+    await expect(alertOf(page).filter({ hasText: 'is offered in 1 place(s). Make it inactive instead' })).toBeVisible();
+    await page.getByRole('button', { name: 'Make inactive' }).click();
+    await expect(page.getByRole('list', { name: 'Subjects' }).getByText('Inactive', { exact: true })).toBeVisible();
+  });
+
+  test('is a recommended checklist item, and does not hold up opening the school', async () => {
+    const { page } = owner;
+    await open(page, base);
+    await expect(item(page, 'Subjects are set up')).toContainText('Done');
+    await expect(page.getByText('Everything required is done. The school can be opened.')).toBeVisible();
+  });
+});
+
+test.describe('opening the school', () => {
+  test('the administrator opens the school themselves once required setup is done', async () => {
+    const { page } = owner;
+    await open(page, base);
+    await page.getByRole('button', { name: 'Finish setup and open the school' }).click();
+    await expect(page.getByText('The school is operational.', { exact: true })).toBeVisible();
+    await expect(page.getByText('Operational', { exact: true }).first()).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Finish setup and open the school' })).toHaveCount(0);
+
+    await platform.page.goto('/platform/schools');
+    await expect(platform.page.getByRole('heading', { name: 'Schools and registrations' })).toBeVisible();
+  });
+
+  test('an operational school can still be configured', async () => {
+    const { page } = owner;
+    await open(page, `${base}/subjects`);
+    await field(page, 'Subject name').fill('Science');
+    await page.getByRole('button', { name: 'Add subject' }).click();
+    await expect(page.getByRole('list', { name: 'Subjects' }).getByText('Science', { exact: true })).toBeVisible();
+  });
+
+  test('completing a year keeps it as history', async () => {
+    const { page } = owner;
+    await open(page, `${base}/academic-years`);
+    await page.getByRole('link', { name: 'Academic year 2026/27' }).click();
+    await page.getByRole('button', { name: 'Complete year' }).click();
+    await expect(page.getByText('Completing the year keeps it as history')).toBeVisible();
+    await page.getByRole('button', { name: 'Yes, continue' }).click();
+    await expect(page.getByText('Completed', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText('is kept as it was')).toBeVisible();
+
+    await expect(field(page, 'Name', { exact: true }).first()).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Save changes' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Add period' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Delete Term 1' })).toHaveCount(0);
+
+    // The server refuses too, whatever the screen offers.
+    const periods = await (await page.request.get(`/api${base}/academic-years`)).json();
+    const year = periods.years[0];
+    const edit = await page.request.patch(`/api${base}/academic-years/${year.id}`, {
+      data: { name: 'Tampered' },
+      headers: { 'X-CSRF-Token': await csrf(page), Origin: process.env.E2E_BASE_URL! },
+    });
+    expect(edit.status()).toBe(409);
+    expect((await edit.json()).code).toBe('ACADEMIC_YEAR_LOCKED');
+
+    await page.getByRole('button', { name: 'Archive' }).click();
+    await page.getByRole('button', { name: 'Yes, continue' }).click();
+    await expect(page.getByText('Archived', { exact: true }).first()).toBeVisible();
+    await page.getByRole('button', { name: 'Restore' }).click();
+    await expect(page.getByText('Completed', { exact: true }).first()).toBeVisible();
+  });
+
+  test('completed years keep their class groups as history', async () => {
+    const { page } = owner;
+    await open(page, `${base}/structure`);
+    await expect(page.getByText('Classes', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText(/is completed, so nothing can be added/)).toBeVisible();
+  });
+});
+
+test.describe('history', () => {
+  test('shows who changed what, newest first', async () => {
+    const { page } = owner;
+    await open(page, `${base}/history`);
+    const changes = page.getByRole('list', { name: 'Changes' }).filter({ visible: true });
+    await expect(changes.getByText('Academic year Academic year 2026/27 restored')).toBeVisible();
+    await expect(changes.getByText('School settings logo removed')).toBeVisible();
+    await expect(changes.getByText('Subject Mathematics subject deactivated')).toBeVisible();
+    await expect(changes.getByText('School moved from setup in progress to operational')).toBeVisible();
+    await expect(changes.getByText('Efua Proprietor').first()).toBeVisible();
+  });
+});
+
+test.describe('access', () => {
+  test('anonymous visitors are sent to sign in, and the API refuses them', async ({ browser }) => {
+    const anon = await newActor(browser);
+    for (const path of ['', '/settings', '/academic-years', '/structure', '/subjects', '/history']) {
+      await anon.page.goto(`${base}${path}`);
+      await expect(anon.page).toHaveURL(/\/login/);
+    }
+    for (const path of ['settings', 'academic-years', 'structure', 'subjects', 'configuration-history', 'logo']) {
+      expect((await anon.page.request.get(`/api${base}/${path}`)).status()).toBe(401);
+    }
+    await anon.context.close();
+  });
+
+  test('another school\'s people, and the platform team, cannot see or change this school', async ({ browser }) => {
+    const stranger = await newActor(browser);
+    await signUp(stranger.page, 'Kofi Stranger', `stranger.${tag()}@browser-test.example`);
+    await open(stranger.page, base);
+    await expect(stranger.page.getByText(/could not be found|404/i).first()).toBeVisible();
+    await open(stranger.page, `${base}/settings`);
+    await expect(stranger.page.getByText(/could not be found|404/i).first()).toBeVisible();
+    const headers = { 'X-CSRF-Token': await csrf(stranger.page), Origin: process.env.E2E_BASE_URL! };
+    expect((await stranger.page.request.get(`/api${base}/settings`)).status()).toBe(404);
+    expect((await stranger.page.request.patch(`/api${base}/settings`, { data: { motto: 'Mine now' }, headers })).status()).toBe(404);
+    expect((await stranger.page.request.post(`/api${base}/subjects`, { data: { name: 'Hijack' }, headers })).status()).toBe(404);
+    await stranger.context.close();
+
+    // Platform roles are not school roles.
+    const staff = await newActor(browser);
+    await signInAsAdmin(staff.page);
+    await open(staff.page, `${base}/settings`);
+    await expect(staff.page.getByText(/could not be found|404/i).first()).toBeVisible();
+    expect((await staff.page.request.get(`/api${base}/academic-years`)).status()).toBe(404);
+    await staff.context.close();
+  });
+});

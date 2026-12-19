@@ -1,0 +1,61 @@
+{
+  "generator": "argon2-cffi 25.1.0 (libargon2 API 19)",
+  "note": "Passwords are hashed as raw UTF-8 bytes, without normalisation.",
+  "vectors": [
+    {
+      "label": "default shape, 16-byte salt, 32-byte tag",
+      "password": "correct horse battery",
+      "hash": "$argon2id$v=19$m=19456,t=2,p=1$KqjJG5PAWhClFCO8/MeLeA$pE8Vopkvf5Hxho/vUMhNqwwxjbHOVsCAUW9uRWuTrHI"
+    },
+    {
+      "label": "both + and / present",
+      "password": "plus/slash mix 123",
+      "hash": "$argon2id$v=19$m=1024,t=1,p=1$mc0G/SmpwBrazvvaEvBnzw$2KCtC1rP0Al7+VdGW4ZzgYm4gmSZ3HkmBM/6x6b6Yrw"
+    },
+    {
+      "label": "only + present",
+      "password": "plus only password 1",
+      "hash": "$argon2id$v=19$m=1024,t=1,p=1$voSE9rr+bxpe844jMeNkIQ$PJr1UrAGTCaShWv9Oj8jxZPusKqwEjKIJdJ1jsRg7XQ"
+    },
+    {
+      "label": "only / present",
+      "password": "slash only password 1",
+      "hash": "$argon2id$v=19$m=1024,t=1,p=1$DwdbDRfNw4/KXFiji5o/+g$JrLqwUUp1P9874kCOzS55bUZkNSJIxvMzjU4RO1i4s0"
+    },
+    {
+      "label": "8-byte salt",
+      "password": "short salt password",
+      "hash": "$argon2id$v=19$m=1024,t=1,p=1$3PTMlZ6TWus$Q3FJaBROTumtZeND0a0a9h4Cd5toDaC09RquOmsGXac"
+    },
+    {
+      "label": "32-byte salt",
+      "password": "long salt password 12",
+      "hash": "$argon2id$v=19$m=1024,t=1,p=1$fZozJ5dfPpAmOijWhC/qhLVCHKDLL93P2UnAqaekW9E$+5c+5ER0C8so3B2pkzFnYao4suuXxvWG6mTD8rFT6yk"
+    },
+    {
+      "label": "16-byte tag",
+      "password": "short tag password 12",
+      "hash": "$argon2id$v=19$m=1024,t=1,p=1$nxMZVH0N3DyQbu1xYwnk/w$HV19GEcHaQrsfs1+OBOIpA"
+    },
+    {
+      "label": "64-byte tag",
+      "password": "long tag password 123",
+      "hash": "$argon2id$v=19$m=1024,t=1,p=1$Pxo/caG4fctO7JiqQNRf/Q$DrGy9X7kA+jsZndrpFnELlTWCFYClzyzjnD75JkvnM+JZnKGNeCNCbvVSgJ+vyDnaJeks49PGlaLOXyLSKp+/Q"
+    },
+    {
+      "label": "salt length not a multiple of 3 (11 bytes)",
+      "password": "eleven byte salt pw",
+      "hash": "$argon2id$v=19$m=1024,t=1,p=1$jNcG9PGsw4Rcc5s$hHhghe7jwdBTayOk8JsPMJb/RPMNUbbsZaZJKpWShhc"
+    },
+    {
+      "label": "4 lanes, 3 passes, 64 MiB (RFC 9106 low-memory profile)",
+      "password": "rfc9106 low memory pw",
+      "hash": "$argon2id$v=19$m=65536,t=3,p=4$N2cdib6iN/3LapC5FHhUnw$yOoUwBZU81rpUxYybP8aUZiHnaS3jnzTBrIYIpDzQBU"
+    },
+    {
+      "label": "non-ASCII, already NFC",
+      "password": "pässwörd-日本語-🔐-ok",
+      "hash": "$argon2id$v=19$m=1024,t=1,p=1$xQWTebjIQf90gcJdDXUdDQ$1xuoDiAN7K+8resn5dgzuRunbIeB22y+KSvz2LV9G4U"
+    }
+  ]
+}

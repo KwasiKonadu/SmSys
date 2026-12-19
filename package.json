@@ -1,0 +1,35 @@
+{
+  "name": "school-management-saas",
+  "private": true,
+  "packageManager": "pnpm@12.29.0",
+  "engines": {
+    "node": ">=24.15.0 <25"
+  },
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": "^24.15.0",
+      "onFail": "download"
+    }
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter web --filter api run dev",
+    "dev:web": "pnpm --filter web run dev",
+    "dev:api": "pnpm --filter api run dev",
+    "build": "pnpm -r run build",
+    "lint": "pnpm -r run lint",
+    "test": "pnpm -r --if-present run test && pnpm --filter api run test:e2e",
+    "db:up": "docker compose --env-file infrastructure/.env -f infrastructure/compose.yaml up -d --wait",
+    "db:down": "docker compose --env-file infrastructure/.env -f infrastructure/compose.yaml down",
+    "db:generate": "pnpm --filter api run db:generate",
+    "db:migrate": "pnpm --filter api run db:migrate",
+    "db:deploy": "pnpm --filter api run db:deploy && pnpm admin:bootstrap",
+    "db:studio": "pnpm --filter api run db:studio",
+    "test:db": "pnpm --filter api run test:db",
+    "test:browser": "pnpm --filter e2e run test:browser --",
+    "db:roles": "docker compose --env-file infrastructure/.env -f infrastructure/compose.yaml exec -T postgres sh /docker-entrypoint-initdb.d/01-setup-roles.sh",
+    "storage:create-bucket": "pnpm --filter api run storage:create-bucket",
+    "documents:migrate-storage": "pnpm --filter api run documents:migrate-storage",
+    "admin:bootstrap": "pnpm --filter api run bootstrap:platform-admin"
+  }
+}

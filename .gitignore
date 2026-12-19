@@ -1,0 +1,30 @@
+# dependencies
+node_modules/
+
+# build output
+.next/
+out/
+dist/
+*.tsbuildinfo
+next-env.d.ts
+
+# test output
+coverage/
+
+# local environment files and secrets
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.pem
+
+# logs and OS files
+*.log
+.DS_Store
+
+# generated Prisma Client
+apps/api/src/generated/
+
+# browser test output
+test-results/
+playwright-report/

@@ -1,0 +1,184 @@
+"use client";
+
+import { useState } from "react";
+import { useCsrfToken } from "@/components/csrf-context";
+import { useMutation } from "@/components/school/use-mutation";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { SelectField } from "@/components/ui/fields";
+import { Alert, Section } from "@/components/ui/section";
+import { TextField } from "@/components/ui/text-field";
+import { api } from "@/lib/api-client";
+import { dateOnly, RELATIONSHIP_TYPE, RESPONSIBILITIES } from "@/lib/labels";
+import type { GuardianSearchResult, StudentGuardian } from "@/lib/types";
+
+type Flags = Record<(typeof RESPONSIBILITIES)[number][0], boolean>;
+const NO_FLAGS: Flags = { isPrimaryContact: false, isEmergencyContact: false, hasFinancialResponsibility: false, canCollectStudent: false, hasEducationalResponsibility: false };
+
+/**
+ * A student's guardians. Each is a person (stored once, so siblings share them)
+ * with a relationship of its own: who is the primary contact, who pays, who may
+ * collect the student. Ending a relationship keeps it on record.
+ */
+export function GuardiansPanel({ schoolId, studentId, guardians, ended, canManage }: { schoolId: string; studentId: string; guardians: StudentGuardian[]; ended: StudentGuardian[]; canManage: boolean }) {
+  const csrf = useCsrfToken();
+  const { run, busy, error, fields, setError } = useMutation();
+  const base = `/schools/${schoolId}/students/${studentId}/guardians`;
+  const [person, setPerson] = useState({ firstName: "", lastName: "", phone: "", email: "", occupation: "" });
+  const [type, setType] = useState("PARENT");
+  const [label, setLabel] = useState("");
+  const [flags, setFlags] = useState<Flags>(NO_FLAGS);
+  const [search, setSearch] = useState("");
+  const [found, setFound] = useState<GuardianSearchResult[] | null>(null);
+  const [existing, setExisting] = useState<GuardianSearchResult | null>(null);
+
+  const field = (name: string) => fields[name] ?? fields[`person.${name}`];
+  const reset = () => {
+    setPerson({ firstName: "", lastName: "", phone: "", email: "", occupation: "" });
+    setLabel("");
+    setFlags(NO_FLAGS);
+    setExisting(null);
+    setFound(null);
+    setSearch("");
+  };
+
+  async function lookup() {
+    setFound(null);
+    if (search.trim().length < 2) return setError("Type at least two characters to search.");
+    const result = await api<GuardianSearchResult[]>(`/schools/${schoolId}/guardians?search=${encodeURIComponent(search.trim())}`, { csrfToken: csrf });
+    if (!result.ok) return setError(result.message);
+    setError(null);
+    setFound(result.data);
+  }
+
+  return (
+    <Section title="Guardians and contacts" description="People connected to this student. One guardian can be linked to several students, such as siblings, without being entered twice.">
+      <div className="flex flex-col gap-4">
+        {error && <Alert tone="error">{error}</Alert>}
+        {guardians.length === 0 ? (
+          <p className="text-sm text-foreground/70">No guardians recorded.</p>
+        ) : (
+          <ul aria-label="Guardians" className="divide-y divide-foreground/10 rounded-md border border-foreground/15">
+            {guardians.map((g) => (
+              <li key={g.id} className="flex flex-col gap-2 px-3 py-3 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="font-medium">{g.person.name}</p>
+                    <p className="text-foreground/70">
+                      {g.relationshipLabel || RELATIONSHIP_TYPE[g.relationshipType]}
+                      {g.person.phone && ` · ${g.person.phone}`}
+                      {g.person.email && ` · ${g.person.email}`}
+                      {g.person.occupation && ` · ${g.person.occupation}`}
+                    </p>
+                  </div>
+                  {canManage && (
+                    <Button variant="secondary" disabled={busy !== null} aria-label={`End relationship with ${g.person.name}`} onClick={() => run("end", `${base}/${g.id}/end`, { json: {} })}>
+                      End relationship
+                    </Button>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {RESPONSIBILITIES.filter(([key]) => g[key]).map(([key, text]) => <Badge key={key} tone="good">{text}</Badge>)}
+                </div>
+                {canManage && (
+                  <fieldset className="flex flex-wrap gap-x-4 gap-y-1" aria-label={`Responsibilities of ${g.person.name}`}>
+                    {RESPONSIBILITIES.map(([key, text]) => (
+                      <label key={key} className="flex items-center gap-2 text-xs">
+                        <input type="checkbox" checked={g[key]} disabled={busy !== null} onChange={(e) => run("update", `${base}/${g.id}`, { method: "PATCH", json: { [key]: e.target.checked, expectedUpdatedAt: g.updatedAt } })} />
+                        {text}
+                      </label>
+                    ))}
+                  </fieldset>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {ended.length > 0 && (
+          <details className="text-sm">
+            <summary className="cursor-pointer">Earlier relationships ({ended.length})</summary>
+            <ul aria-label="Earlier guardians" className="mt-2 divide-y divide-foreground/10">
+              {ended.map((g) => (
+                <li key={g.id} className="py-1.5">
+                  {g.person.name} · {g.relationshipLabel || RELATIONSHIP_TYPE[g.relationshipType]} · {dateOnly(g.startedOn)} to {g.endedOn ? dateOnly(g.endedOn) : ""}
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+
+        {canManage && (
+          <form
+            noValidate
+            aria-label="Add a guardian"
+            className="grid gap-3 sm:grid-cols-2"
+            onSubmit={async (event) => {
+              event.preventDefault();
+              const json = {
+                ...(existing ? { personId: existing.id } : { person: Object.fromEntries(Object.entries(person).filter(([k, v]) => v.trim() !== "" || k === "firstName" || k === "lastName").map(([k, v]) => [k, v.trim()])) }),
+                relationshipType: type,
+                relationshipLabel: label.trim() || undefined,
+                ...flags,
+              };
+              const result = await run("add", base, { json });
+              if (result.ok) reset();
+            }}
+          >
+            <div className="flex flex-col gap-2 sm:col-span-2">
+              <p className="text-sm font-medium">Link someone already in the school</p>
+              <div className="flex items-end gap-2">
+                <TextField id="guardian-search" label="Search people" value={search} onChange={(e) => setSearch(e.target.value)} />
+                <Button type="button" variant="secondary" onClick={lookup}>Search</Button>
+              </div>
+              {found && found.length === 0 && <p className="text-sm text-foreground/70">Nobody found. Enter the details below instead.</p>}
+              {found && found.length > 0 && (
+                <ul aria-label="People found" className="flex flex-col gap-1 text-sm">
+                  {found.map((p) => (
+                    <li key={p.id}>
+                      <button type="button" className="underline" onClick={() => (setExisting(p), setFound(null))}>
+                        Choose {p.name}
+                      </button>
+                      <span className="text-foreground/60"> · {p.phone ?? p.email ?? "no contact"} · {p.studentCount} student(s)</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {existing && (
+                <p className="text-sm">
+                  Linking <strong>{existing.name}</strong>.{" "}
+                  <button type="button" className="underline" onClick={() => setExisting(null)}>Enter someone else instead</button>
+                </p>
+              )}
+            </div>
+            {!existing && (
+              <>
+                <TextField id="guardian-first" label="Guardian first name" value={person.firstName} onChange={(e) => setPerson({ ...person, firstName: e.target.value })} error={field("firstName")} />
+                <TextField id="guardian-last" label="Guardian last name" value={person.lastName} onChange={(e) => setPerson({ ...person, lastName: e.target.value })} error={field("lastName")} />
+                <TextField id="guardian-phone" label="Guardian phone" value={person.phone} onChange={(e) => setPerson({ ...person, phone: e.target.value })} error={field("phone")} />
+                <TextField id="guardian-email" label="Guardian email" value={person.email} onChange={(e) => setPerson({ ...person, email: e.target.value })} error={field("email")} />
+                <TextField id="guardian-occupation" label="Occupation" value={person.occupation} onChange={(e) => setPerson({ ...person, occupation: e.target.value })} error={field("occupation")} />
+              </>
+            )}
+            <SelectField id="guardian-type" label="Relationship" value={type} onChange={(e) => setType(e.target.value)} options={RELATIONSHIP_TYPE} error={fields.relationshipType} />
+            <TextField id="guardian-label" label="Relationship description" value={label} onChange={(e) => setLabel(e.target.value)} hint="For example Aunt or Foster carer." error={fields.relationshipLabel} />
+            <fieldset className="flex flex-wrap gap-x-4 gap-y-2 sm:col-span-2">
+              <legend className="mb-1 text-sm font-medium">Responsibilities</legend>
+              {RESPONSIBILITIES.map(([key, text]) => (
+                <label key={key} className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={flags[key]} onChange={(e) => setFlags({ ...flags, [key]: e.target.checked })} />
+                  {text}
+                </label>
+              ))}
+            </fieldset>
+            {fields.personId && <p className="text-sm text-red-600 sm:col-span-2">{fields.personId}</p>}
+            <div className="sm:col-span-2">
+              <Button type="submit" disabled={busy !== null}>
+                {busy === "add" ? "Saving…" : "Add guardian"}
+              </Button>
+            </div>
+          </form>
+        )}
+      </div>
+    </Section>
+  );
+}

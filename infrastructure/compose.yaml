@@ -1,0 +1,43 @@
+# Local development only. Run from the repository root with `pnpm db:up`.
+# The explicit project name keeps the container and volume names unique to this
+# repository instead of deriving them from the `infrastructure` folder.
+name: smsys
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?set it in infrastructure/.env}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set it in infrastructure/.env}
+      MIGRATOR_DB_PASSWORD: ${MIGRATOR_DB_PASSWORD:?set it in infrastructure/.env}
+      TEST_DB_PASSWORD: ${TEST_DB_PASSWORD:?set it in infrastructure/.env}
+      APP_DB_NAME: ${POSTGRES_DB:?set it in infrastructure/.env}
+    ports:
+      - '127.0.0.1:${POSTGRES_PORT:-5433}:5432'
+    volumes:
+      - postgres_data:/var/lib/postgresql
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # Checked over TCP: the temporary server used during initialisation only
+      # listens on a socket, so this passes once initialisation has finished.
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U smsys_app -d "$$APP_DB_NAME"']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # S3-compatible object storage for uploaded documents (development only; a
+  # deployment uses its own provider). Reachable from this machine only.
+  storage:
+    image: rustfs/rustfs:1.0.7
+    command: ['/data']
+    environment:
+      RUSTFS_ACCESS_KEY: ${STORAGE_ACCESS_KEY:?set it in infrastructure/.env}
+      RUSTFS_SECRET_KEY: ${STORAGE_SECRET_KEY:?set it in infrastructure/.env}
+    ports:
+      - '127.0.0.1:${STORAGE_PORT:-9000}:9000'
+    volumes:
+      - storage_data:/data
+
+volumes:
+  postgres_data:
+  storage_data:
