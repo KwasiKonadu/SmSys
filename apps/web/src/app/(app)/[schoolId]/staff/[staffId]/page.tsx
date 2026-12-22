@@ -1,3 +1,4 @@
+import { Breadcrumb } from "@/components/ui/breadcrumb";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
@@ -16,7 +17,7 @@ export const metadata = { title: "Staff member · School Management" };
 
 export default function StaffProfilePage(props: PageProps<"/[schoolId]/staff/[staffId]">) {
   return (
-    <main className="mx-auto w-full max-w-3xl flex-1 p-8">
+    <main className="page">
       <Suspense fallback={<p className="text-sm">Loading…</p>}>
         <Content params={props.params} />
       </Suspense>
@@ -45,13 +46,13 @@ async function Content({ params }: { params: Promise<{ schoolId: string; staffId
 
   return (
     <div className="flex flex-col gap-6">
-      <p className="text-sm"><Link className="underline" href={`${base}/staff`}>← Staff</Link></p>
+      <Breadcrumb items={[{ label: "Staff", href: `${base}/staff` }, { label: staff.name }]} />
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl font-semibold">{staff.name}</h1>
+        <h1 className="page-title">{staff.name}</h1>
         <Badge tone={staffTone(staff.status)}>{STAFF_STATUS[staff.status]}</Badge>
         <Badge>{STAFF_TYPE[staff.staffType]}</Badge>
       </div>
-      <p className="-mt-3 text-sm text-foreground/70">
+      <p className="-mt-3 text-sm text-muted-foreground">
         {[staff.staffNumber && `No. ${staff.staffNumber}`, staff.designation?.name, staff.dateJoined && `Joined ${dateOnly(staff.dateJoined)}`, staff.dateLeft && `Left ${dateOnly(staff.dateLeft)}`].filter(Boolean).join(" · ")}
       </p>
 
@@ -65,14 +66,14 @@ async function Content({ params }: { params: Promise<{ schoolId: string; staffId
       {assignments?.status === "ok" && (
         <Section title="Teaching" description="Classes and subjects this person teaches or has taught, by academic year.">
           {assignments.data.length === 0 ? (
-            <p className="text-sm text-foreground/70">No teaching assignments.</p>
+            <p className="text-sm text-muted-foreground">No teaching assignments.</p>
           ) : (
-            <ul aria-label="Teaching assignments" className="divide-y divide-foreground/10 text-sm">
+            <ul aria-label="Teaching assignments" className="divide-y divide-border text-sm">
               {assignments.data.map((a) => (
                 <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 py-2 first:pt-0 last:pb-0">
                   <span>
                     {a.kind === "subject" ? `${a.subject?.name} in ${a.unitName}` : `Class teacher of ${a.unitName}`}
-                    <span className="text-foreground/60"> · {a.academicYear} · from {dateOnly(a.startedOn)}{a.endedOn ? ` to ${dateOnly(a.endedOn)}` : ""}</span>
+                    <span className="text-muted-foreground"> · {a.academicYear} · from {dateOnly(a.startedOn)}{a.endedOn ? ` to ${dateOnly(a.endedOn)}` : ""}</span>
                   </span>
                   {!a.open && <Badge>Ended</Badge>}
                 </li>
@@ -80,7 +81,7 @@ async function Content({ params }: { params: Promise<{ schoolId: string; staffId
             </ul>
           )}
           {can.has("school.teaching.manage") && (
-            <p className="mt-3 text-sm"><Link className="underline" href={`${base}/teaching`}>Manage teaching assignments</Link></p>
+            <p className="mt-3 text-sm"><Link className="link" href={`${base}/teaching`}>Manage teaching assignments</Link></p>
           )}
         </Section>
       )}
@@ -88,13 +89,13 @@ async function Content({ params }: { params: Promise<{ schoolId: string; staffId
       {history?.status === "ok" && (
         <Section title="History" description="Changes made to this record, newest first.">
           {history.data.events.length === 0 ? (
-            <p className="text-sm text-foreground/70">Nothing recorded.</p>
+            <p className="text-sm text-muted-foreground">Nothing recorded.</p>
           ) : (
-            <ol aria-label="History" className="flex flex-col divide-y divide-foreground/10">
+            <ol aria-label="History" className="flex flex-col divide-y divide-border">
               {history.data.events.map((e) => (
                 <li key={e.id} className="py-2 text-sm first:pt-0 last:pb-0">
                   <p>{describeStaffEvent(e)}</p>
-                  <p className="text-foreground/70">{e.actor?.fullName ?? "The system"} · <Moment value={e.occurredAt} /></p>
+                  <p className="text-muted-foreground">{e.actor?.fullName ?? "The system"} · <Moment value={e.occurredAt} /></p>
                 </li>
               ))}
             </ol>

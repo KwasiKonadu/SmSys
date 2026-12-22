@@ -21,10 +21,12 @@ registration date, previous school and transfer notes, extra fields, photograph)
 too, so one guardian row serves every child and a person can in principle be both. Deleting a student deletes
 their person only if the person is not somebody's guardian.
 
-- **Draft first.** Only a first and last name are required. Without an admission number the record is a
-  `DRAFT`; activating it needs the number (also a database check: only drafts and archived drafts may lack one).
-- **Admission numbers** are unique per school, compared ignoring case and punctuation (`ADM-001` = `adm 001`),
-  and stay reserved by archived records.
+- **Names first.** Only a first and last name are required. A record is `ACTIVE` unless it is saved as a
+  `DRAFT`.
+- **Admission numbers** are given by the system: the year of registration and the school's next number for it
+  (`2026-0001`). The forms never ask for one. A number that arrives with an imported record is kept. They are
+  unique per school, compared ignoring case and punctuation, and stay reserved by archived records. A record
+  from before this that has none gets one when it becomes active.
 - **Status changes** are one endpoint. Leaving states (graduated, withdrawn, transferred) with a running
   enrolment need `endEnrollments: true`, which ends them in the same transaction with the matching outcome.
   Archiving or deactivating while enrolled is refused. Archived records cannot be edited until restored;

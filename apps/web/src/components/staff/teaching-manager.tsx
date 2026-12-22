@@ -5,111 +5,123 @@ import { useMutation } from "@/components/school/use-mutation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/fields";
-import { Alert, Section } from "@/components/ui/section";
-import { dateOnly } from "@/lib/labels";
+import { Popup } from "@/components/ui/popup";
+import { SidePanel } from "@/components/ui/side-panel";
+import { Alert } from "@/components/ui/section";
 import type { Teacher, TeachingView } from "@/lib/types";
 
-/** Who teaches what in one academic year, with assigning and ending. */
-export function TeachingManager({ schoolId, view, teachers, canManage }: { schoolId: string; view: TeachingView; teachers: { id: string; name: string }[]; canManage: boolean }) {
-  const frozen = view.year.status === "COMPLETED" || view.year.status === "ARCHIVED";
-  const [mode, setMode] = useState<"class" | "subject">("class");
+export type Teachers = { id: string; name: string }[];
+interface Common { schoolId: string; view: TeachingView; teachers: Teachers; canManage: boolean }
+
+const frozen = (view: TeachingView) => view.year.status === "COMPLETED" || view.year.status === "ARCHIVED";
+const names = (list: Teacher[]) => list.filter((t) => t.open).map((t) => t.name);
+const covered = (list: { teachers: Teacher[] }[]) => list.filter((p) => p.teachers.some((t) => t.open)).length;
+const Coverage = ({ done, of }: { done: number; of: number }) => (of === 0 ? <span className="text-muted-foreground">—</span> : done === of ? <Badge tone="good">All {of}</Badge> : <Badge tone="warn">{done} of {of}</Badge>);
+
+/** The classes of the year and their class teachers. A class teacher is added from the row, and ended there. */
+export function ClassesTable({ schoolId, view, teachers, canManage }: Common) {
+  const edit = canManage && !frozen(view);
   return (
-    <div className="flex flex-col gap-6">
-      {frozen && <Alert tone="info">{view.year.name} is {view.year.status.toLowerCase()}. Its teaching is history and can be reviewed but not changed.</Alert>}
-      {canManage && !frozen && <AssignForm schoolId={schoolId} view={view} teachers={teachers} />}
-      <div className="flex gap-2" role="group" aria-label="View">
-        <Button variant={mode === "class" ? "primary" : "secondary"} onClick={() => setMode("class")} aria-pressed={mode === "class"}>
-          By class
-        </Button>
-        <Button variant={mode === "subject" ? "primary" : "secondary"} onClick={() => setMode("subject")} aria-pressed={mode === "subject"}>
-          By subject
-        </Button>
-      </div>
-      {mode === "class" ? <ByClass schoolId={schoolId} view={view} canEnd={canManage} /> : <BySubject schoolId={schoolId} view={view} canEnd={canManage} />}
+    <div className="flex flex-col gap-3">
+      {frozen(view) && <Alert tone="info">{view.year.name} is {view.year.status.toLowerCase()}. Its teaching is history and can be reviewed but not changed.</Alert>}
+      {view.units.length === 0 ? <p className="text-sm text-muted-foreground">Nothing to show for this year.</p> : (
+        <div className="table-card">
+          <table aria-label="Classes" className="w-full text-left text-sm">
+            <thead><tr><th>Class</th><th>Class teacher</th><th>Courses with a teacher</th>{edit && <th><span className="sr-only">Actions</span></th>}</tr></thead>
+            <tbody>
+              {view.units.map((u) => (
+                <tr key={u.unitId}>
+                  <td className="font-medium">{u.name}</td>
+                  <td><TeacherNames schoolId={schoolId} teachers={u.classTeachers} what={`class teacher of ${u.name}`} edit={edit} empty="None yet" /></td>
+                  <td><Coverage done={covered(u.offerings)} of={u.offerings.length} /></td>
+                  {edit && (
+                    <td className="text-right">
+                      <Popup small variant="secondary" trigger="Add class teacher" label={`Add a class teacher: ${u.name}`} title="Add a class teacher" description={u.name}>
+                        {(close) => <AddTeacher schoolId={schoolId} yearId={view.year.id} teachers={teachers} add={{ unitIds: [u.unitId] }} done={close} />}
+                      </Popup>
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }
 
-function AssignForm({ schoolId, view, teachers }: { schoolId: string; view: TeachingView; teachers: { id: string; name: string }[] }) {
-  const { run, busy, error, fields } = useMutation();
-  const [staffId, setStaffId] = useState("");
-  const [unitIds, setUnitIds] = useState<string[]>([]);
-  const [offeringIds, setOfferingIds] = useState<string[]>([]);
-  const [done, setDone] = useState<string | null>(null);
-  const toggle = (set: React.Dispatch<React.SetStateAction<string[]>>, id: string, on: boolean) => (setDone(null), set((ids) => (on ? [...ids, id] : ids.filter((i) => i !== id))));
-  const units = view.units.filter((u) => u.status === "ACTIVE");
-
+/**
+ * The courses of the year. A row opens a panel with every class that has the course and the teachers of each,
+ * where they are added and ended.
+ */
+export function CoursesTable({ schoolId, view, teachers, canManage }: Common) {
+  const edit = canManage && !frozen(view);
+  const open = (e: React.MouseEvent<HTMLTableRowElement>) => {
+    if ((e.target as Element).closest("a, button, input, select, dialog") || window.getSelection()?.toString()) return;
+    e.currentTarget.querySelector<HTMLButtonElement>("[data-panel-trigger]")?.click();
+  };
   return (
-    <Section title="Assign a teacher" description={`For ${view.year.name}. Choose a teacher, then the classes and subjects they teach. Several teachers may share a subject.`}>
-      <form
-        noValidate
-        aria-label="Assign a teacher"
-        className="flex flex-col gap-4"
-        onSubmit={async (event) => {
-          event.preventDefault();
-          setDone(null);
-          const result = await run<unknown[]>("assign", `/schools/${schoolId}/teaching-assignments`, { json: { staffId, academicYearId: view.year.id, unitIds, offeringIds } });
-          if (result.ok) {
-            setDone(`${result.data.length} assignment(s) added.`);
-            setUnitIds([]);
-            setOfferingIds([]);
-          }
-        }}
-      >
-        {error && <Alert tone="error">{error}</Alert>}
-        {done && <Alert tone="good">{done}</Alert>}
-        <SelectField id="assign-teacher" label="Teacher" value={staffId} onChange={(e) => setStaffId(e.target.value)} options={Object.fromEntries(teachers.map((t) => [t.id, t.name]))} placeholder={teachers.length ? "Choose a teacher…" : "No teaching staff"} error={fields.staffId} />
-        {units.length === 0 ? (
-          <p className="text-sm text-foreground/70">There are no classes or subject offerings for this year yet. Set them up under Structure and Subjects.</p>
-        ) : (
-          <div className="flex flex-col gap-3">
-            {units.map((u) => (
-              <fieldset key={u.unitId} className="flex flex-col gap-1.5 rounded-md border border-foreground/15 p-3">
-                <legend className="px-1 text-sm font-medium">
-                  {u.name} <span className="text-foreground/60">({u.kind})</span>
-                </legend>
-                <label className="flex items-center gap-2 text-sm">
-                  <input type="checkbox" checked={unitIds.includes(u.unitId)} onChange={(e) => toggle(setUnitIds, u.unitId, e.target.checked)} />
-                  Class teacher of {u.name}
-                </label>
-                {u.offerings.map((o) => (
-                  <label key={o.offeringId} className="flex items-center gap-2 text-sm">
-                    <input type="checkbox" checked={offeringIds.includes(o.offeringId)} onChange={(e) => toggle(setOfferingIds, o.offeringId, e.target.checked)} />
-                    Teaches {o.subject.name} in {u.name}
-                  </label>
-                ))}
-              </fieldset>
-            ))}
-          </div>
-        )}
-        {(fields.offeringIds || fields.unitIds) && <p className="text-sm text-red-600">{fields.offeringIds ?? fields.unitIds}</p>}
-        <div>
-          <Button type="submit" disabled={busy !== null || !staffId || unitIds.length + offeringIds.length === 0}>
-            {busy ? "Assigning…" : "Assign"}
-          </Button>
+    <div className="flex flex-col gap-3">
+      {frozen(view) && <Alert tone="info">{view.year.name} is {view.year.status.toLowerCase()}. Its teaching is history and can be reviewed but not changed.</Alert>}
+      {view.subjects.length === 0 ? <p className="text-sm text-muted-foreground">No courses are offered in this year.</p> : (
+        <div className="table-card">
+          <table aria-label="Courses" className="w-full text-left text-sm">
+            <thead><tr><th>Course</th><th>Classes</th><th>Teachers</th><th>Classes with a teacher</th><th><span className="sr-only">Open</span></th></tr></thead>
+            <tbody>
+              {view.subjects.map((s) => {
+                const who = [...new Set(s.offerings.flatMap((o) => names(o.teachers)))];
+                return (
+                  <tr key={s.subjectId} className="cursor-pointer" onClick={open}>
+                    <td className="font-medium">{s.name}{s.code && <span className="font-normal text-muted-foreground"> ({s.code})</span>}</td>
+                    <td>{s.offerings.length}</td>
+                    <td>{who.length ? who.join(", ") : <span className="text-muted-foreground">None yet</span>}</td>
+                    <td><Coverage done={covered(s.offerings)} of={s.offerings.length} /></td>
+                    <td className="text-right">
+                      <SidePanel trigger="Teachers" title={s.name} description={`Where it is taught in ${view.year.name}, and by whom.`}>
+                        {() => (
+                          <div className="flex flex-col gap-3 pb-6">
+                            {s.offerings.length === 0 && <p className="text-sm text-muted-foreground">Not taught in any class this year.</p>}
+                            {s.offerings.map((o) => (
+                              <div key={o.offeringId} className="panel flex flex-col gap-2 p-3 text-sm">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-medium">{o.unitName}</span>
+                                  {edit && (
+                                    <Popup small variant="secondary" trigger="Add teacher" label={`Add a teacher: ${s.name} in ${o.unitName}`} title="Add a teacher" description={`${s.name} in ${o.unitName}`}>
+                                      {(close) => <AddTeacher schoolId={schoolId} yearId={view.year.id} teachers={teachers} add={{ offeringIds: [o.offeringId] }} done={close} />}
+                                    </Popup>
+                                  )}
+                                </div>
+                                <TeacherNames schoolId={schoolId} teachers={o.teachers} what={`${s.name} in ${o.unitName}`} edit={edit} empty="No teacher yet" />
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </SidePanel>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
-      </form>
-    </Section>
+      )}
+    </div>
   );
 }
 
-function TeacherList({ schoolId, teachers, label, canEnd }: { schoolId: string; teachers: Teacher[]; label: string; canEnd: boolean }) {
+function TeacherNames({ schoolId, teachers, what, edit, empty }: { schoolId: string; teachers: Teacher[]; what: string; edit: boolean; empty: string }) {
   const { run, busy, error } = useMutation();
-  if (teachers.length === 0) return <span className="text-foreground/60">No teacher assigned</span>;
+  if (teachers.length === 0) return <span className="text-muted-foreground">{empty}</span>;
   return (
     <span className="flex flex-col gap-1">
-      {error && <span className="text-red-600">{error}</span>}
+      {error && <span className="text-destructive">{error}</span>}
       {teachers.map((t) => (
         <span key={t.assignmentId} className="flex flex-wrap items-center gap-2">
-          <span>
-            {t.name}
-            <span className="text-foreground/60"> · since {dateOnly(t.startedOn)}{t.endedOn ? `, ended ${dateOnly(t.endedOn)}` : ""}</span>
-          </span>
+          {t.name}
           {!t.open && <Badge>Ended</Badge>}
-          {t.open && canEnd && (
-            <button className="text-sm underline disabled:opacity-50" disabled={busy !== null} aria-label={`End ${t.name} ${label}`} onClick={() => run("end", `/schools/${schoolId}/teaching-assignments/${t.assignmentId}/end`, { json: {} })}>
-              End
-            </button>
+          {t.open && edit && (
+            <button className="link text-xs disabled:opacity-50" disabled={busy !== null} aria-label={`End ${t.name} ${what}`} onClick={() => run("end", `/schools/${schoolId}/teaching-assignments/${t.assignmentId}/end`, { json: {} })}>End</button>
           )}
         </span>
       ))}
@@ -117,64 +129,126 @@ function TeacherList({ schoolId, teachers, label, canEnd }: { schoolId: string; 
   );
 }
 
-function ByClass({ schoolId, view, canEnd }: { schoolId: string; view: TeachingView; canEnd: boolean }) {
-  const frozen = view.year.status === "COMPLETED" || view.year.status === "ARCHIVED";
+/** Choose a teacher for a class or a course in a class; made afresh each time the pop-up opens. */
+export function AddTeacher({ schoolId, yearId, teachers, add, done }: { schoolId: string; yearId: string; teachers: Teachers; add: { unitIds?: string[]; offeringIds?: string[] }; done: () => void }) {
+  const { run, busy, error, fields } = useMutation();
+  const [staffId, setStaffId] = useState("");
   return (
-    <Section title="Teaching by class" description="Class teachers and who teaches each subject in each class.">
-      {view.units.length === 0 ? (
-        <p className="text-sm text-foreground/70">Nothing to show for this year.</p>
-      ) : (
-        <ul aria-label="Classes" className="flex flex-col gap-3">
-          {view.units.map((u) => (
-            <li key={u.unitId} className="rounded-md border border-foreground/15 p-3 text-sm">
-              <p className="font-medium">
-                {u.name} <span className="text-foreground/60">({u.kind})</span>
-              </p>
-              <p className="mt-1">
-                <span className="text-foreground/70">Class teacher: </span>
-                <TeacherList schoolId={schoolId} teachers={u.classTeachers} label={`class teacher of ${u.name}`} canEnd={canEnd && !frozen} />
-              </p>
-              {u.offerings.length > 0 && (
-                <ul className="mt-2 flex flex-col gap-1.5" aria-label={`Subjects in ${u.name}`}>
-                  {u.offerings.map((o) => (
-                    <li key={o.offeringId} className="flex flex-wrap gap-2">
-                      <span className="w-40 font-medium">{o.subject.name}</span>
-                      <TeacherList schoolId={schoolId} teachers={o.teachers} label={`${o.subject.name} in ${u.name}`} canEnd={canEnd && !frozen} />
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-    </Section>
+    <form noValidate aria-label="Add a teacher" className="flex flex-col gap-3" onSubmit={async (e) => {
+      e.preventDefault();
+      const r = await run("add", `/schools/${schoolId}/teaching-assignments`, { json: { staffId, academicYearId: yearId, unitIds: [], offeringIds: [], ...add } });
+      if (r.ok) done();
+    }}>
+      {error && <Alert tone="error">{error}</Alert>}
+      <SelectField id="add-teacher" label="Teacher" value={staffId} onChange={(e) => setStaffId(e.target.value)} options={Object.fromEntries(teachers.map((t) => [t.id, t.name]))} placeholder={teachers.length ? "Choose a teacher…" : "No teaching staff yet"} error={fields.staffId} />
+      <div><Button type="submit" disabled={busy !== null || !staffId}>{busy === "add" ? "Adding…" : "Add"}</Button></div>
+    </form>
   );
 }
 
-function BySubject({ schoolId, view, canEnd }: { schoolId: string; view: TeachingView; canEnd: boolean }) {
-  const frozen = view.year.status === "COMPLETED" || view.year.status === "ARCHIVED";
+/** Every teacher with what they teach this year. A row opens a panel with their classes and courses, to add to and end. */
+export function TeachersTable({ schoolId, view, teachers, canManage }: Common) {
+  const edit = canManage && !frozen(view);
+  const open = (e: React.MouseEvent<HTMLTableRowElement>) => {
+    if ((e.target as Element).closest("a, button, input, select, dialog") || window.getSelection()?.toString()) return;
+    e.currentTarget.querySelector<HTMLButtonElement>("[data-panel-trigger]")?.click();
+  };
+  const people = teachers.map((t) => {
+    const classes = view.units.flatMap((u) => u.classTeachers.filter((c) => c.staffId === t.id).map((c) => ({ ...c, unitId: u.unitId, unitName: u.name })));
+    const courses = view.units.flatMap((u) => u.offerings.flatMap((o) => o.teachers.filter((c) => c.staffId === t.id).map((c) => ({ ...c, offeringId: o.offeringId, label: `${o.subject.name} in ${u.name}`, subject: o.subject.name }))));
+    return { ...t, classes, courses };
+  });
+  const everyCourse = view.units.flatMap((u) => u.offerings.map((o) => ({ id: o.offeringId, label: `${o.subject.name} in ${u.name}` })));
   return (
-    <Section title="Teaching by subject" description="Where each subject is taught and by whom.">
-      {view.subjects.length === 0 ? (
-        <p className="text-sm text-foreground/70">No subjects are offered in this year.</p>
-      ) : (
-        <ul aria-label="Subjects" className="flex flex-col gap-3">
-          {view.subjects.map((s) => (
-            <li key={s.subjectId} className="rounded-md border border-foreground/15 p-3 text-sm">
-              <p className="font-medium">{s.name}</p>
-              <ul className="mt-2 flex flex-col gap-1.5" aria-label={`Where ${s.name} is taught`}>
-                {s.offerings.map((o) => (
-                  <li key={o.offeringId} className="flex flex-wrap gap-2">
-                    <span className="w-40">{o.unitName}</span>
-                    <TeacherList schoolId={schoolId} teachers={o.teachers} label={`${s.name} in ${o.unitName} (by subject)`} canEnd={canEnd && !frozen} />
-                  </li>
-                ))}
-              </ul>
-            </li>
-          ))}
-        </ul>
+    <div className="flex flex-col gap-3">
+      {frozen(view) && <Alert tone="info">{view.year.name} is {view.year.status.toLowerCase()}. Its teaching is history and can be reviewed but not changed.</Alert>}
+      {people.length === 0 ? <p className="text-sm text-muted-foreground">No teaching staff yet. Add them under Staff.</p> : (
+        <div className="table-card">
+          <table aria-label="Teachers" className="w-full text-left text-sm">
+            <thead><tr><th>Teacher</th><th>Class teacher of</th><th>Courses</th><th><span className="sr-only">Open</span></th></tr></thead>
+            <tbody>
+              {people.map((t) => {
+                const mine = (list: { open: boolean }[]) => list.filter((x) => x.open);
+                const classes = mine(t.classes) as typeof t.classes;
+                const courses = mine(t.courses) as typeof t.courses;
+                const subjects = [...new Set(courses.map((c) => c.subject))];
+                return (
+                  <tr key={t.id} className="cursor-pointer" onClick={open}>
+                    <td className="font-medium">{t.name}</td>
+                    <td>{classes.length ? classes.map((c) => c.unitName).join(", ") : <span className="text-muted-foreground">—</span>}</td>
+                    <td>{courses.length ? `${subjects.join(", ")} · ${courses.length} ${courses.length === 1 ? "class" : "classes"}` : <span className="text-muted-foreground">None yet</span>}</td>
+                    <td className="text-right">
+                      <SidePanel trigger="Teaching" title={t.name} description={`What they teach in ${view.year.name}.`}>
+                        {() => (
+                          <div className="flex flex-col gap-4 pb-6 text-sm">
+                            <div className="panel flex flex-col gap-2 p-3">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-medium">Class teacher of</span>
+                                {edit && (
+                                  <Popup small variant="secondary" trigger="Add class" label={`Add a class: ${t.name}`} title="Add a class" description={t.name}>
+                                    {(close) => <AddFor schoolId={schoolId} yearId={view.year.id} staffId={t.id} label="Class" options={view.units.map((u) => ({ id: u.unitId, label: u.name }))} kind="unitIds" done={close} />}
+                                  </Popup>
+                                )}
+                              </div>
+                              <Assigned schoolId={schoolId} list={t.classes.map((c) => ({ ...c, label: c.unitName }))} edit={edit} empty="No class yet" who={t.name} />
+                            </div>
+                            <div className="panel flex flex-col gap-2 p-3">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-medium">Courses</span>
+                                {edit && (
+                                  <Popup small variant="secondary" trigger="Add course" label={`Add a course: ${t.name}`} title="Add a course" description={t.name}>
+                                    {(close) => <AddFor schoolId={schoolId} yearId={view.year.id} staffId={t.id} label="Course" options={everyCourse} kind="offeringIds" done={close} />}
+                                  </Popup>
+                                )}
+                              </div>
+                              <Assigned schoolId={schoolId} list={t.courses} edit={edit} empty="No course yet" who={t.name} />
+                            </div>
+                          </div>
+                        )}
+                      </SidePanel>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       )}
-    </Section>
+    </div>
+  );
+}
+
+function Assigned({ schoolId, list, edit, empty, who }: { schoolId: string; list: (Teacher & { label: string })[]; edit: boolean; empty: string; who: string }) {
+  const { run, busy, error } = useMutation();
+  if (list.length === 0) return <span className="text-muted-foreground">{empty}</span>;
+  return (
+    <ul className="flex flex-col gap-1">
+      {error && <li className="text-destructive">{error}</li>}
+      {list.map((c) => (
+        <li key={c.assignmentId} className="flex flex-wrap items-center gap-2">
+          {c.label}
+          {!c.open && <Badge>Ended</Badge>}
+          {c.open && edit && (
+            <button className="link text-xs disabled:opacity-50" disabled={busy !== null} aria-label={`End ${who} ${c.label}`} onClick={() => run("end", `/schools/${schoolId}/teaching-assignments/${c.assignmentId}/end`, { json: {} })}>End</button>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function AddFor({ schoolId, yearId, staffId, label, options, kind, done }: { schoolId: string; yearId: string; staffId: string; label: string; options: { id: string; label: string }[]; kind: "unitIds" | "offeringIds"; done: () => void }) {
+  const { run, busy, error, fields } = useMutation();
+  const [choice, setChoice] = useState("");
+  return (
+    <form noValidate aria-label={`Add a ${label.toLowerCase()}`} className="flex flex-col gap-3" onSubmit={async (e) => {
+      e.preventDefault();
+      const r = await run("add", `/schools/${schoolId}/teaching-assignments`, { json: { staffId, academicYearId: yearId, unitIds: [], offeringIds: [], [kind]: [choice] } });
+      if (r.ok) done();
+    }}>
+      {error && <Alert tone="error">{error}</Alert>}
+      <SelectField id={`add-${kind}`} label={label} value={choice} onChange={(e) => setChoice(e.target.value)} options={Object.fromEntries(options.map((o) => [o.id, o.label]))} placeholder={`Choose a ${label.toLowerCase()}…`} error={fields[kind]} />
+      <div><Button type="submit" disabled={busy !== null || !choice}>{busy === "add" ? "Adding…" : "Add"}</Button></div>
+    </form>
   );
 }

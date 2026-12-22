@@ -37,7 +37,7 @@ export function ProgressionWizard({ schoolId, preview, sourceUnitId }: { schoolI
   const needsTarget = chosen.some((s) => ["PROMOTE", "REPEAT"].includes(rows[s.enrollmentId].outcome));
   const set = (id: string, patch: Partial<Row>) => setRows((r) => ({ ...r, [id]: { ...r[id], ...patch } }));
   const counts = chosen.reduce<Record<string, number>>((acc, s) => ({ ...acc, [rows[s.enrollmentId].outcome]: (acc[rows[s.enrollmentId].outcome] ?? 0) + 1 }), {});
-  const select = "h-9 rounded-md border border-foreground/25 bg-transparent px-2 text-sm";
+  const select = "h-9 px-3 text-sm";
 
   async function confirm() {
     setBusy(true);
@@ -68,7 +68,7 @@ export function ProgressionWizard({ schoolId, preview, sourceUnitId }: { schoolI
   if (done) {
     return (
       <Section title="Progression recorded" description={`${done.studentCount} student(s), by ${done.performedBy}.`}>
-        <ul aria-label="Results" className="divide-y divide-foreground/10 text-sm">
+        <ul aria-label="Results" className="divide-y divide-border text-sm">
           {done.transitions.map((t) => (
             <li key={t.id} className="py-1.5">
               {t.student} · {OUTCOME_LABEL[{ PROMOTED: "PROMOTE", REPEATED: "REPEAT", TRANSFERRED: "TRANSFER", WITHDRAWN: "WITHDRAW", GRADUATED: "GRADUATE" }[t.outcome] ?? t.outcome] ?? t.outcome}
@@ -76,7 +76,7 @@ export function ProgressionWizard({ schoolId, preview, sourceUnitId }: { schoolI
             </li>
           ))}
         </ul>
-        <p className="mt-3 text-sm"><Link className="underline" href={`/${schoolId}/progression`}>Start another</Link></p>
+        <p className="mt-3 text-sm"><Link className="link" href={`/${schoolId}/progression`}>Start another</Link></p>
       </Section>
     );
   }
@@ -96,16 +96,16 @@ export function ProgressionWizard({ schoolId, preview, sourceUnitId }: { schoolI
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <caption className="sr-only">Proposed progression</caption>
-              <thead className="border-b border-foreground/10 text-foreground/70">
+              <thead className="border-b border-border text-muted-foreground">
                 <tr><th scope="col" className="px-2 py-2 font-medium">Student</th><th scope="col" className="px-2 py-2 font-medium">Now in</th><th scope="col" className="px-2 py-2 font-medium">Outcome</th><th scope="col" className="px-2 py-2 font-medium">Moves to</th></tr>
               </thead>
-              <tbody className="divide-y divide-foreground/10">
+              <tbody className="divide-y divide-border">
                 {preview.students.map((s) => {
                   const r = rows[s.enrollmentId];
                   const continues = r.outcome === "PROMOTE" || r.outcome === "REPEAT";
                   return (
                     <tr key={s.enrollmentId}>
-                      <td className="px-2 py-2">{s.name}{s.admissionNumber && <span className="block text-xs text-foreground/60">{s.admissionNumber}</span>}</td>
+                      <td className="px-2 py-2">{s.name}{s.admissionNumber && <span className="block text-xs text-muted-foreground">{s.admissionNumber}</span>}</td>
                       <td className="px-2 py-2">{s.unit.name}</td>
                       <td className="px-2 py-2">
                         {s.blocked ? (
@@ -133,7 +133,7 @@ export function ProgressionWizard({ schoolId, preview, sourceUnitId }: { schoolI
           </div>
           <div className="mt-4 flex items-center gap-3">
             <Button disabled={chosen.length === 0 || (needsTarget && !preview.targetYear)} onClick={() => (setProblems([]), setReviewing(true))}>Review</Button>
-            <span className="text-sm text-foreground/70">{chosen.length} of {preview.students.length} students selected</span>
+            <span className="text-sm text-muted-foreground">{chosen.length} of {preview.students.length} students selected</span>
           </div>
         </Section>
       ) : (
@@ -142,7 +142,7 @@ export function ProgressionWizard({ schoolId, preview, sourceUnitId }: { schoolI
             From <strong>{preview.sourceYear.name}</strong>{preview.targetYear && <> to <strong>{preview.targetYear.name}</strong></>}.{" "}
             {Object.entries(counts).map(([o, n]) => `${n} ${OUTCOME_LABEL[o].toLowerCase()}`).join(", ")}.
           </p>
-          <ul aria-label="Review" className="my-3 divide-y divide-foreground/10 text-sm">
+          <ul aria-label="Review" className="my-3 divide-y divide-border text-sm">
             {chosen.map((s) => {
               const r = rows[s.enrollmentId];
               return (

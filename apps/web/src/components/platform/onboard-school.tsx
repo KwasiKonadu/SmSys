@@ -1,11 +1,13 @@
 "use client";
 
+import { Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { type FormEvent, useRef, useState } from "react";
+import { type FormEvent, useState } from "react";
 import { useCsrfToken } from "@/components/csrf-context";
 import { Button } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/fields";
 import { Alert } from "@/components/ui/section";
+import { PanelFooter, SidePanel } from "@/components/ui/side-panel";
 import { TextField } from "@/components/ui/text-field";
 import { api } from "@/lib/api-client";
 import { SCHOOL_TYPES } from "@/lib/labels";
@@ -21,26 +23,22 @@ const slugify = (name: string) =>
 
 /** A side panel that adds a school and its administrator in one step. */
 export function OnboardSchool() {
+  return (
+    <SidePanel portal title="Onboard school" description="Add the school and the person who will run it." trigger={<><Plus aria-hidden className="h-4 w-4" />Onboard school</>}>
+      {(close, restart) => <OnboardForm onCancel={close} onAnother={restart} />}
+    </SidePanel>
+  );
+}
+
+function OnboardForm({ onCancel, onAnother }: { onCancel: () => void; onAnother: () => void }) {
   const router = useRouter();
   const csrfToken = useCsrfToken();
-  const dialog = useRef<HTMLDialogElement>(null);
-  const form = useRef<HTMLFormElement>(null);
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [made, setMade] = useState<Made | null>(null);
-
-  function open() {
-    form.current?.reset();
-    setName("");
-    setSlug("");
-    setErrors({});
-    setFormError(null);
-    setMade(null);
-    dialog.current?.showModal();
-  }
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -72,29 +70,11 @@ export function OnboardSchool() {
     setFormError(result.message);
   }
 
-  const invitation = made?.primaryAdministrator.invitationToken;
-  return (
-    <>
-      <Button onClick={open}>Onboard school</Button>
-      <dialog
-        ref={dialog}
-        aria-labelledby="onboard-title"
-        className="m-0 ml-auto h-dvh max-h-dvh w-full max-w-md overflow-y-auto border-l border-foreground/15 bg-background p-6 text-foreground backdrop:bg-black/40"
-      >
-        <div className="mb-5 flex items-start justify-between gap-3">
-          <div>
-            <h2 id="onboard-title" className="text-lg font-semibold">
-              {made ? "School added" : "Onboard school"}
-            </h2>
-            {!made && <p className="text-sm text-foreground/70">Add the school and the person who will run it.</p>}
-          </div>
-          <Button variant="secondary" className="h-8 px-3" onClick={() => dialog.current?.close()}>
-            Close
-          </Button>
-        </div>
-
-        {made && (
-          <div className="flex flex-col gap-4 text-sm">
+  if (made) {
+    const invitation = made.primaryAdministrator.invitationToken;
+    return (
+      <div className="flex flex-col gap-4 pb-5 text-sm">
+        <h3 className="text-base font-semibold">School added</h3>
             <p>
               The school signs in at <strong className="break-all">/{made.slug}/login</strong>.
             </p>
@@ -109,7 +89,7 @@ export function OnboardSchool() {
                   aria-label="Invitation link"
                   value={`${window.location.origin}/invitation?token=${invitation}`}
                   onFocus={(e) => e.currentTarget.select()}
-                  className="w-full rounded-md border border-foreground/25 bg-background px-2 py-1.5 font-mono text-xs"
+                  className="w-full px-2 py-1.5 font-mono text-xs text-sm"
                 />
                 <Button onClick={() => navigator.clipboard?.writeText(`${window.location.origin}/invitation?token=${invitation}`)}>
                   Copy link
@@ -118,15 +98,16 @@ export function OnboardSchool() {
             ) : (
               <p>{made.primaryAdministrator.fullName} already has access.</p>
             )}
-            <Button variant="secondary" onClick={open}>
+            <Button variant="secondary" onClick={onAnother}>
               Onboard another school
             </Button>
-          </div>
-        )}
+      </div>
+    );
+  }
 
-        <form ref={form} onSubmit={onSubmit} noValidate className={made ? "hidden" : "flex flex-col gap-4"}>
-          {formError && <Alert tone="error">{formError}</Alert>}
-          <p className="text-xs font-semibold tracking-wider text-foreground/60 uppercase">School</p>
+  return (
+        <form onSubmit={onSubmit} noValidate className="flex flex-1 flex-col gap-4">
+          <p className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">School</p>
           <TextField id="name" name="name" label="School name" value={name} onChange={(e) => setName(e.target.value)} error={errors.name} />
           <TextField
             id="slug"
@@ -141,16 +122,18 @@ export function OnboardSchool() {
           <SelectField id="schoolType" name="schoolType" label="School type (optional)" options={SCHOOL_TYPES} error={errors.schoolType} />
           <TextField id="schoolPhone" name="schoolPhone" label="School phone (optional)" type="tel" error={errors.schoolPhone} />
           <TextField id="town" name="town" label="Town (optional)" error={errors.town} />
-          <p className="pt-2 text-xs font-semibold tracking-wider text-foreground/60 uppercase">Administrator</p>
+          <p className="pt-2 text-xs font-semibold tracking-wider text-muted-foreground uppercase">Administrator</p>
           <TextField id="adminFirstName" name="adminFirstName" label="First name" error={errors.adminFirstName} />
           <TextField id="adminLastName" name="adminLastName" label="Last name" error={errors.adminLastName} />
           <TextField id="adminEmail" name="adminEmail" label="Email" type="email" error={errors.adminEmail} />
           <TextField id="adminPhone" name="adminPhone" label="Phone (optional)" type="tel" error={errors.adminPhone} />
-          <Button type="submit" disabled={pending}>
-            {pending ? "Adding…" : "Add school"}
-          </Button>
+          <PanelFooter>
+            {formError && <div className="w-full"><Alert tone="error">{formError}</Alert></div>}
+            <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>
+            <Button type="submit" disabled={pending}>
+              {pending ? "Adding…" : "Add school"}
+            </Button>
+          </PanelFooter>
         </form>
-      </dialog>
-    </>
   );
 }

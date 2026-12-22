@@ -27,7 +27,7 @@ export function RecoveryAdministrator({ schoolId }: { schoolId: string }) {
         {link && (
           <Alert tone="warn">
             Give this link to them now. It is shown only once.
-            <input readOnly value={link} aria-label="Recovery invitation link" onFocus={(e) => e.currentTarget.select()} className="mt-2 w-full rounded-md border border-foreground/25 bg-background px-2 py-1.5 font-mono text-xs" />
+            <input readOnly value={link} aria-label="Recovery invitation link" onFocus={(e) => e.currentTarget.select()} className="mt-2 w-full px-2 py-1.5 font-mono text-xs text-sm" />
           </Alert>
         )}
         <TextField id="recovery-name" label="Full name" value={fullName} onChange={(e) => setFullName(e.target.value)} error={fields.fullName} />

@@ -1,10 +1,9 @@
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { AutoRefresh } from "@/components/data/auto-refresh";
-import { DataNav } from "@/components/data/data-nav";
 import { ExportForm, FullExportButton, type Kind } from "@/components/data/export-form";
 import { MOVING, STATUS_LABELS, statusTone, type ExportView, type Paged } from "@/components/data/types";
-import { Pager } from "@/components/notifications/pager";
+import { Pager } from "@/components/ui/pager";
 import { Badge } from "@/components/ui/badge";
 import { Alert, Section } from "@/components/ui/section";
 import { formatSize } from "@/lib/labels";
@@ -17,7 +16,7 @@ export const metadata = { title: "Exports · School Management" };
 
 export default function ExportsPage(props: PageProps<"/[schoolId]/data/exports">) {
   return (
-    <main className="mx-auto w-full max-w-3xl flex-1 p-8">
+    <main className="page">
       <Suspense fallback={<p className="text-sm">Loading…</p>}><Content params={props.params} search={props.searchParams} /></Suspense>
     </main>
   );
@@ -40,8 +39,7 @@ async function Content({ params, search }: { params: Promise<{ schoolId: string 
 
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-2xl font-semibold">Exports</h1>
-      <DataNav schoolId={schoolId} can={can} />
+      <h1 className="page-title">Exports</h1>
       <Section title="Export records" description="One kind of record as a spreadsheet.">
         <ExportForm schoolId={schoolId} kinds={kinds.data.items} years={years} units={units} />
       </Section>
@@ -52,29 +50,29 @@ async function Content({ params, search }: { params: Promise<{ schoolId: string 
       )}
       <Section title="Export history">
         <AutoRefresh active={list.data.items.some((i) => MOVING.includes(i.status))} />
-        {list.data.items.length === 0 ? <p className="text-sm text-foreground/70">Nothing has been exported yet.</p> : (
-          <ul aria-label="Exports" className="divide-y divide-foreground/10 text-sm">
+        {list.data.items.length === 0 ? <p className="text-sm text-muted-foreground">Nothing has been exported yet.</p> : (
+          <ul aria-label="Exports" className="divide-y divide-border text-sm">
             {list.data.items.map((e) => (
               <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                 <div>
                   <p className="font-medium">{e.label} · {e.format}</p>
-                  <p className="text-foreground/70">
+                  <p className="text-muted-foreground">
                     {e.requestedBy} · <Moment value={e.requestedAt} />
                     {e.records !== null && ` · ${e.records} records`}
                     {e.sizeBytes !== null && ` · ${formatSize(e.sizeBytes)}`}
                     {e.status === "READY" && e.expiresAt && <> · available until <Moment value={e.expiresAt} /></>}
                   </p>
-                  {e.error && <p className="text-red-600">{e.error}</p>}
+                  {e.error && <p className="text-destructive">{e.error}</p>}
                 </div>
                 <div className="flex items-center gap-3">
                   <Badge tone={statusTone(e.status)}>{STATUS_LABELS[e.status]}</Badge>
-                  {e.status === "READY" && can.has("school.exports.download") && <a className="underline" href={`/api/schools/${schoolId}/exports/${e.id}/file`}>Download</a>}
+                  {e.status === "READY" && can.has("school.exports.download") && <a className="link" href={`/api/schools/${schoolId}/exports/${e.id}/file`}>Download</a>}
                 </div>
               </li>
             ))}
           </ul>
         )}
-        <Pager page={list.data.page} pageSize={list.data.pageSize} total={list.data.total} href={(p) => `/${schoolId}/data/exports?page=${p}`} />
+        {list.data.total > list.data.pageSize && <Pager page={list.data.page} pageSize={list.data.pageSize} total={list.data.total} href={(p) => `/${schoolId}/data/exports?page=${p}`} />}
       </Section>
     </div>
   );

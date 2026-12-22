@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { type Actor, approvedSchool, csrf, field, newActor, open, signUp, tag } from './support';
+import { type Actor, approvedSchool, csrf, field, newActor, open, openTab, signUp, tag } from './support';
 
 /**
  * A school administrator running student fees: configuring annual fees for groups of classes, assigning them to
@@ -83,6 +83,13 @@ test.describe('fee configuration', () => {
     await page.getByRole('checkbox', { name: 'Grade 2' }).check();
     await page.getByRole('button', { name: 'Create fee' }).click();
     await expect(page.getByText(/at most two decimals/)).toBeVisible();
+    // Only numbers go in: letters and symbols are dropped, and commas are put between the thousands.
+    await field(page, 'Annual amount (GHS)').fill('GHS 1,5a00');
+    await expect(field(page, 'Annual amount (GHS)')).toHaveValue('1,500');
+    // Typing in the middle leaves the cursor where it was, although the commas move.
+    await field(page, 'Annual amount (GHS)').evaluate((input: HTMLInputElement) => (input.focus(), input.setSelectionRange(1, 1)));
+    await field(page, 'Annual amount (GHS)').pressSequentially('23');
+    await expect(field(page, 'Annual amount (GHS)')).toHaveValue('123,500');
     await field(page, 'Annual amount (GHS)').fill('1500');
     await Promise.all([paid(page, 'POST', '/fees/configurations'), page.getByRole('button', { name: 'Create fee' }).click()]);
     await expect(page.getByRole('table', { name: 'Fee configurations' })).toContainText('Lower school');
@@ -106,7 +113,7 @@ test.describe('fee configuration', () => {
     await expect(table.getByRole('row').filter({ hasText: 'Upper school' })).toContainText('GHS 2,500.50');
   });
 
-  test('edits an unassigned fee, and adds a payment method', async () => {
+  test('changes a fee, and adds a payment method', async () => {
     const { page } = owner;
     await open(page, `${base}/fees`);
     await page.getByRole('table', { name: 'Fee configurations' }).getByRole('link', { name: 'Upper school' }).click();
@@ -116,7 +123,7 @@ test.describe('fee configuration', () => {
     await Promise.all([paid(page, 'PATCH', ''), page.getByRole('button', { name: 'Save changes' }).click()]);
     await page.reload();
     await page.waitForLoadState('networkidle');
-    await expect(field(page, 'Annual amount (GHS)')).toHaveValue('2600.00');
+    await expect(field(page, 'Annual amount (GHS)')).toHaveValue('2,600.00');
 
     await open(page, `${base}/fees`);
     await field(page, 'New payment method').fill('Cheque');
@@ -125,33 +132,17 @@ test.describe('fee configuration', () => {
   });
 });
 
-test.describe('assigning fees', () => {
-  test('previews who is charged what, and assigns the chosen enrolments after confirmation', async () => {
+test.describe('charging fees', () => {
+  test('charges everyone in a fee\'s classes, with nothing to assign', async () => {
     const { page } = owner;
-    await open(page, `${base}/fees/assign?year=${yearId}`);
-    const table = page.getByRole('table', { name: 'Enrolments to assign' });
-    await expect(table.getByRole('row').filter({ hasText: 'Ama Owusu' })).toContainText('GHS 1,500.00');
-    await expect(table.getByRole('row').filter({ hasText: 'Esi Adjei' })).toContainText('GHS 2,600.00');
-    await expect(table.getByRole('row').filter({ hasText: 'Kofi Boateng' })).toContainText('No fee is configured for this class');
-    await expect(table.getByRole('checkbox', { name: 'Assign a fee to Kofi Boateng' })).toBeDisabled();
-
-    await page.getByRole('button', { name: 'Review assignment' }).click();
-    const confirm = page.getByRole('group', { name: 'Confirm assignment' });
-    await expect(confirm).toContainText('2 enrolment(s)');
-    await expect(confirm).toContainText('GHS 4,100.00');
-    await Promise.all([paid(page, 'POST', '/fees/assignments/bulk'), confirm.getByRole('button', { name: 'Confirm and assign' }).click()]);
-    await expect(page.getByText(/Assigned fees to 2 enrolment\(s\)/)).toBeVisible();
-
-    await open(page, `${base}/fees/assign?year=${yearId}`);
-    await expect(page.getByRole('table', { name: 'Enrolments to assign' }).getByRole('row').filter({ hasText: 'Ama Owusu' })).toHaveCount(0);
-  });
-
-  test('fixes an assigned fee\'s amount and classes', async () => {
-    const { page } = owner;
+    await openProfile(page, 'Ama Owusu');
+    await openTab(page, 'Enrolment');
+    await expect(feeFor(page)).toContainText('Lower school: GHS 1,500.00');
+    await openProfile(page, 'Kofi Boateng'); // no fee for Grade 4
+    await openTab(page, 'Enrolment');
+    await expect(feeFor(page)).toContainText('No fee');
     await open(page, `${base}/fees`);
-    await page.getByRole('table', { name: 'Fee configurations' }).getByRole('link', { name: 'Upper school' }).click();
-    await expect(page.getByText(/Its amount and classes are fixed/)).toBeVisible();
-    await expect(field(page, 'Annual amount (GHS)')).toBeDisabled();
+    await expect(page.getByRole('navigation', { name: 'School' }).getByRole('link', { name: 'Assign fees' })).toHaveCount(0);
   });
 });
 
@@ -159,6 +150,7 @@ test.describe('payments and receipts', () => {
   test('shows the fee on the student\'s profile, and takes a partial payment', async () => {
     const { page } = owner;
     await openProfile(page, 'Ama Owusu');
+    await openTab(page, 'Enrolment');
     const fee = feeFor(page);
     await expect(fee).toContainText('Unpaid');
     await expect(fee).toContainText('Lower school: GHS 1,500.00');
@@ -187,6 +179,7 @@ test.describe('payments and receipts', () => {
   test('takes the rest, and a fully paid fee offers no more payments', async () => {
     const { page } = owner;
     await openProfile(page, 'Ama Owusu');
+    await openTab(page, 'Enrolment');
     const fee = feeFor(page);
     await fee.getByRole('button', { name: 'Record payment for 2026/2027' }).click();
     const form = page.getByRole('form', { name: 'Record payment' });
@@ -202,6 +195,7 @@ test.describe('payments and receipts', () => {
   test('shows a printable receipt that hides the rest of the page when printed', async () => {
     const { page } = owner;
     await openProfile(page, 'Ama Owusu');
+    await openTab(page, 'Enrolment');
     await page.getByRole('table', { name: 'Payments for 2026/2027' }).getByRole('link', { name: 'RCT-000001' }).click();
     const receipt = page.getByRole('article', { name: 'Receipt RCT-000001' });
     await expect(receipt).toBeVisible();
@@ -219,6 +213,7 @@ test.describe('reversal and correction', () => {
   test('requires a reason and a confirmation to reverse a payment, keeps its receipt, and takes a replacement', async () => {
     const { page } = owner;
     await openProfile(page, 'Ama Owusu');
+    await openTab(page, 'Enrolment');
     const fee = feeFor(page);
     await fee.getByRole('button', { name: 'Reverse payment RCT-000002' }).click();
     const form = page.getByRole('group', { name: 'Confirm reversal' });
@@ -243,6 +238,7 @@ test.describe('reversal and correction', () => {
 
     // The replacement is a new payment with a new receipt number.
     await openProfile(page, 'Ama Owusu');
+    await openTab(page, 'Enrolment');
     await fee.getByRole('button', { name: 'Record payment for 2026/2027' }).click();
     await field(page, 'Amount').fill('900');
     await field(page, 'Reference number').fill('BANK-78');
@@ -254,6 +250,7 @@ test.describe('reversal and correction', () => {
   test('corrects a fee given in error, keeping the original on record', async () => {
     const { page } = owner;
     await openProfile(page, 'Esi Adjei');
+    await openTab(page, 'Enrolment');
     const fee = feeFor(page);
     await expect(fee).toContainText('Upper school: GHS 2,600.00');
     await fee.getByRole('button', { name: 'Correct fee for 2026/2027' }).click();
@@ -262,10 +259,10 @@ test.describe('reversal and correction', () => {
     await field(page, 'Withdraw the fee without a replacement').check();
     await Promise.all([paid(page, 'POST', '/correct'), form.getByRole('button', { name: 'Confirm correction' }).click()]);
     await expect(page.getByText(/The fee was withdrawn/)).toBeVisible();
-    await expect(feeFor(page)).toContainText('No fee assigned');
-    await Promise.all([paid(page, 'POST', '/assign'), feeFor(page).getByRole('button', { name: 'Assign fee for 2026/2027' }).click()]);
+    await expect(feeFor(page)).toContainText('No fee');
+    await Promise.all([paid(page, 'POST', '/assign'), feeFor(page).getByRole('button', { name: 'Charge fee for 2026/2027' }).click()]);
     await expect(feeFor(page)).toContainText('Unpaid');
-    await expect(feeFor(page)).toContainText('Earlier fee assignments (1)');
+    await expect(feeFor(page)).toContainText('Earlier fees (2)');
   });
 });
 

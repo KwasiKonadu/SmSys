@@ -71,8 +71,7 @@ export class PeopleAdapters {
     // Statuses other than draft and active are history: set after the record is made, by no other route.
     const creating = check(studentSchema, { ...rest, ...(status === 'DRAFT' || status === 'ACTIVE' ? { status } : {}) }, STUDENT_FIELDS);
     if ('plan' in creating) return creating.plan;
-    const final = status ?? (number ? 'ACTIVE' : 'DRAFT');
-    if (final !== 'DRAFT' && !number) return invalid('Admission number is required unless the status is draft');
+    const final = status ?? 'ACTIVE';
     const key = number
       ? `number:${identifierKeyOf(number)}`
       : `name:${nameKeyOf(`${textOf(values.firstName)}${textOf(values.lastName)}`)}:${textOf(values.dateOfBirth)}`;
@@ -122,7 +121,7 @@ export class PeopleAdapters {
     remember(c, twins, dob);
     return {
       outcome: 'CREATE', keys: [key],
-      ...(final === 'DRAFT' && !number && { note: 'No admission number: added as a draft' }),
+      ...(!number && { note: 'No admission number: one will be given' }),
       apply: async () => {
         const id = await this.students.insert(c.tx, schoolId, c.school.userId, creating.data);
         if (final !== 'DRAFT' && final !== 'ACTIVE') {

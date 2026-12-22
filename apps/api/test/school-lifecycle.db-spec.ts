@@ -313,16 +313,12 @@ describe('School lifecycle, access and tenant isolation', () => {
       await bob.client.get(`/schools/${schoolB}/overview`).expect(200);
     });
 
-    it('lets a person who administers one school and belongs to another keep them separate', async () => {
-      const { world, bob, schoolA, schoolB } = await twoSchools();
-      const member = await fixtures.schoolMember(world.registrant.user.id, schoolB, ['school.roles.read']);
-      expect(member.id).toBeTruthy();
+    it('does not let one school\'s administrator be added to another with the same account', async () => {
+      const { world, schoolA, schoolB } = await twoSchools();
 
-      // Administrator of A, and a roles-only member of B.
-      await world.registrant.client.get(`/schools/${schoolB}/roles`).expect(200);
-      await world.registrant.client.get(`/schools/${schoolB}/members`).expect(403);
+      await expect(fixtures.schoolMember(world.registrant.user.id, schoolB, ['school.roles.read'])).rejects.toThrow();
+      await world.registrant.client.get(`/schools/${schoolB}/roles`).expect(404);
       await world.registrant.client.get(`/schools/${schoolA}/members`).expect(200);
-      expect(bob.user.id).not.toBe(world.registrant.user.id);
     });
   });
 

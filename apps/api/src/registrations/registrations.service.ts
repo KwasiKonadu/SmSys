@@ -86,8 +86,16 @@ export class RegistrationsService {
   async createWithin(tx: Prisma.TransactionClient, actor: Actor, details: RegistrationDetails) {
         const registrant =
           actor.scope === 'registrant'
-            ? await tx.user.findUniqueOrThrow({ where: { id: actor.userId }, select: { fullName: true, email: true } })
+            ? await tx.user.findUniqueOrThrow({ where: { id: actor.userId }, select: { fullName: true, email: true, schoolId: true } })
             : null;
+        // One account, one school: another school needs an account of its own.
+        if (registrant?.schoolId) {
+          throw new ConflictException({
+            statusCode: 409,
+            code: 'ACCOUNT_HAS_A_SCHOOL',
+            message: 'This account already belongs to a school. Create a separate account to register another.',
+          });
+        }
 
         const created = await tx.schoolRegistration.create({
           data: {

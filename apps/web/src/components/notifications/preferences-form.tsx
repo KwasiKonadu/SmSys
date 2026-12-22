@@ -33,10 +33,10 @@ export function PreferencesForm({ schoolId, data }: { schoolId: string; data: Pr
           <thead>
             <tr>
               <th className="py-2 font-medium">About</th>
-              {data.channels.map((c) => <th key={c.channel} className="py-2 font-medium">{CHANNEL_LABELS[c.channel]}{!c.available && <span className="block text-xs text-foreground/60">not set up</span>}</th>)}
+              {data.channels.map((c) => <th key={c.channel} className="py-2 font-medium">{CHANNEL_LABELS[c.channel]}{!c.available && <span className="block text-xs text-muted-foreground">not set up</span>}</th>)}
             </tr>
           </thead>
-          <tbody className="divide-y divide-foreground/10">
+          <tbody className="divide-y divide-border">
             {data.categories.map((category) => (
               <tr key={category}>
                 <th scope="row" className="py-2 font-normal">{CATEGORY_LABELS[category] ?? category}</th>

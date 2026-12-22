@@ -74,7 +74,7 @@ describe('account lifecycle', () => {
       expect(stored.tokenHash).not.toContain(token);
       expect(mail.sent[0].body).toContain('http://localhost:3000/reset-password#token=');
 
-      await reset(token).expect(204);
+      await reset(token).expect(200);
       await settled();
       await get(app, '/auth/me', first).expect(401);
       await get(app, '/auth/me', second).expect(401);
@@ -113,9 +113,9 @@ describe('account lifecycle', () => {
       const token = mail.token(user.email);
       const passwords = [1, 2, 3, 4].map((n) => `concurrent password ${n}`);
       const results = await Promise.all(passwords.map((password) => reset(token, password)));
-      expect(results.map((r) => r.status).sort((a, b) => a - b)).toEqual([204, 400, 400, 400]);
+      expect(results.map((r) => r.status).sort((a, b) => a - b)).toEqual([200, 400, 400, 400]);
       expect(await events('PASSWORD_RESET_COMPLETED')).toHaveLength(1);
-      const winner = passwords[results.findIndex((r) => r.status === 204)];
+      const winner = passwords[results.findIndex((r) => r.status === 200)];
       await signIn(user.email, winner).expect(200);
     });
 
@@ -178,7 +178,7 @@ describe('account lifecycle', () => {
     return as(app, await login(app, email));
   }
   const verify = (client: Client, token: string) => client.post('/account/verify-email').send({ token });
-  const verifiedAt = async (email: string) => (await prisma.user.findUniqueOrThrow({ where: { email } })).emailVerifiedAt;
+  const verifiedAt = async (email: string) => (await prisma.user.findFirstOrThrow({ where: { email } })).emailVerifiedAt;
 
   describe('email verification', () => {
     it('verifies a new account through the link it was sent, once', async () => {
@@ -269,7 +269,7 @@ describe('account lifecycle', () => {
       const oldLink = mail.token(user.email);
 
       await client.post('/account/email').send({ email: 'moved@school.test', password: 'not my password' }).expect(403);
-      await fixtures.user({ email: 'taken@school.test' });
+      await fixtures.membership((await fixtures.user({ email: 'taken@school.test' })).id, school.id);
       await client.post('/account/email').send({ email: 'taken@school.test', password: PASSWORD }).expect(409);
       await client.post('/account/email').send({ email: 'Moved@School.test', password: PASSWORD }).expect(204);
       await settled();

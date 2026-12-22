@@ -9,7 +9,7 @@ export const metadata = { title: "Reporting · School Management" };
 
 export default function ReportingPage(props: PageProps<"/[schoolId]/reporting">) {
   return (
-    <main className="mx-auto w-full max-w-5xl flex-1 p-8">
+    <main className="page">
       <Suspense fallback={<p className="text-sm">Loading…</p>}><Content params={props.params} /></Suspense>
     </main>
   );
@@ -26,8 +26,8 @@ async function Content({ params }: { params: Promise<{ schoolId: string }> }) {
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <h1 className="text-2xl font-semibold">Reporting</h1>
-        <p className="mt-1 text-sm text-foreground/70">The reports your role may read.</p>
+        <h1 className="page-title">Reports</h1>
+        <p className="mt-1 text-sm text-muted-foreground">The reports your role may read.</p>
       </div>
       {categories.length === 0 && <Alert tone="info">Your role has no reports. Ask a school administrator for the permissions you need.</Alert>}
       {categories.map((category) => (
@@ -35,8 +35,8 @@ async function Content({ params }: { params: Promise<{ schoolId: string }> }) {
           <ul aria-label={`${category} reports`} className="grid gap-3 sm:grid-cols-2">
             {result.data.items.filter((r) => r.category === category).map((r) => (
               <li key={r.key}>
-                <Link className="text-sm font-medium underline" href={`/${schoolId}/reporting/${r.key}`}>{r.name}</Link>
-                <p className="text-sm text-foreground/70">{r.description}</p>
+                <Link className="text-sm font-medium link" href={`/${schoolId}/reporting/${r.key}`}>{r.name}</Link>
+                <p className="text-sm text-muted-foreground">{r.description}</p>
               </li>
             ))}
           </ul>

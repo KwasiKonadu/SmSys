@@ -18,7 +18,7 @@ export function ImportActions({ schoolId, job, canApprove, canManage }: { school
     <div className="flex flex-col gap-3">
       {error && <Alert tone="error">{error}</Alert>}
       {job.status === "READY_FOR_REVIEW" && canApprove && (
-        <div className="flex flex-col gap-2 rounded-lg border border-foreground/15 p-4 text-sm">
+        <div className="flex flex-col gap-2 panel p-4 text-sm">
           <p>
             Approving will create <strong>{create}</strong>, update <strong>{update}</strong> and skip <strong>{skip}</strong> record(s).
             {left > 0 && <> <strong>{left}</strong> row(s) with problems will not be imported.</>}
@@ -36,7 +36,7 @@ export function ImportActions({ schoolId, job, canApprove, canManage }: { school
           <Button variant="secondary" disabled={busy !== null} onClick={() => run("cancel", `${url}/cancel`)}>Cancel import</Button>
         )}
       </div>
-      {open && job.processedRows > 0 && <p className="text-xs text-foreground/60">Cancelling stops further rows. Records already written stay.</p>}
+      {open && job.processedRows > 0 && <p className="text-xs text-muted-foreground">Cancelling stops further rows. Records already written stay.</p>}
     </div>
   );
 }

@@ -62,7 +62,7 @@ export function InvitationPanel() {
     const result = await api("/invitations/activate", { method: "POST", json: { token, password } });
     if (result.ok && invitation) {
       // Straight in: they have just chosen the password, so there is no reason to ask for it again.
-      const signedIn = await api("/auth/login", { method: "POST", json: { email: invitation.email, password } });
+      const signedIn = await api("/auth/login", { method: "POST", json: { email: invitation.email, password, school: invitation.schoolSlug } });
       if (!signedIn.ok) return router.replace(`/${invitation.schoolSlug}/login?reason=activated`);
       const access = await api<{ schools: { school: { slug: string }; emailVerificationRequired: boolean }[] }>("/auth/me/access");
       const waiting = access.ok && access.data.schools.some((s) => s.school.slug === invitation.schoolSlug && s.emailVerificationRequired);
@@ -129,7 +129,7 @@ export function InvitationPanel() {
           An account already exists for {invitation.email}.{" "}
           {signedIn ? "You are signed in as someone else. Sign out, then sign in with that account, " : "Sign in with it, "}
           then open this link again to accept.{" "}
-          <Link href="/login" className="underline">
+          <Link href={`/${invitation.schoolSlug}/login`} className="link">
             Go to sign in
           </Link>
         </Alert>

@@ -234,3 +234,5 @@ export const historyQuery = z.object({
   studentId: z.uuid().optional(),
 });
 export const reportQuery = z.object({ academicYearId: z.uuid().optional() });
+
+export const electivesSchema = z.object({ subjectIds: z.array(z.uuid()).max(60) }).strict();

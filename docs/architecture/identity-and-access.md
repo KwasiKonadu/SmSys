@@ -18,8 +18,8 @@ users ──< school_memberships >── schools
 
 | Concept | Table | Notes |
 | --- | --- | --- |
-| User account | `users` | A person who can sign in. Not a staff or student record; those will be separate entities that may link to a user. Platform-level, so it has no `schoolId`. |
-| School membership | `school_memberships` | Connects a user to a school. Unique per user and school. Access needs `status = ACTIVE`. A user can have many. |
+| User account | `users` | A sign-in for one person at one school (`schoolId`). Not a staff or student record; those are separate entities that may link to a user. Platform administrators, and people still registering a school, have no `schoolId`. |
+| School membership | `school_memberships` | Connects a user to their school. Access needs `status = ACTIVE`. The database only allows one in the account's own school, so an account never has more than one. |
 | Platform role | `platform_roles` | Platform-level; no `schoolId`. |
 | School role | `school_roles` | Defined by one school; carries `schoolId`. |
 | Permission | code, not a table | See below. Roles store permission keys. |
@@ -28,6 +28,15 @@ Account status is `ACTIVE`, `SUSPENDED` or `DEACTIVATED`; only `ACTIVE` accounts
 can sign in or keep a session. An email address is verified when
 `email_verified_at` is set. Emails are stored trimmed and lower-cased, and a
 `CHECK` constraint enforces it, so the unique index is case-insensitive.
+
+## One account, one school
+
+An email address is unique within a school (and, separately, among accounts with no school). The same address at two
+schools is two accounts with their own passwords, sessions, verification, lockouts and history, and nothing links
+them. So every lookup by address names the school: `POST /auth/login` and `POST /auth/password/forgot` take the
+school's slug, sent by `/<slug>/login`; without one they only find accounts that have no school. An applicant's
+account becomes the school's account when they are appointed its administrator, and cannot then register another
+school.
 
 ## Platform access versus school access
 
@@ -233,7 +242,7 @@ using only the privileges the runtime role already has.
 
 A school administrator (`school.members.manage`) invites people by name, email and one role. The invitation is a
 one-time link (14 days, only its hash stored), shown once for the administrator to pass on: nothing is emailed.
-The invitee creates an account, or accepts while signed in to the account with that address.
+The invitee creates an account for this school, or accepts while signed in to this school's account with that address.
 
 | Role | For |
 | --- | --- |

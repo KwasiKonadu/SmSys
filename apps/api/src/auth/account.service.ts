@@ -11,6 +11,7 @@ import { maskDestination } from '../notifications/render.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AccountMail } from './account-mail.js';
 import { normalizeEmail } from './email.js';
+import { accountAt } from './find-account.js';
 import { LoginProtection } from './login-protection.service.js';
 import { checkPasswordPolicy, PasswordService } from './password.service.js';
 import { SessionService } from './session.service.js';
@@ -53,13 +54,13 @@ export class AccountService {
   }
 
   /** The same answer and the same work before answering, whether or not the address has an account. */
-  requestPasswordReset(email: string, address: string) {
+  requestPasswordReset(email: string, address: string, school?: string) {
     if (this.requests.add(address) > this.config.get('ACCOUNT_REQUESTS_PER_HOUR', { infer: true })) {
       throw tooMany('Too many requests from this address. Try again later.');
     }
     if (this.mail.available) {
       this.mail.later(async () => {
-        const user = await this.prisma.user.findUnique({ where: { email: normalizeEmail(email) }, select: { id: true, email: true, status: true } });
+        const user = await this.prisma.user.findFirst({ where: accountAt(email, school), select: { id: true, email: true, status: true } });
         if (user?.status !== 'ACTIVE') return;
         const token = await this.issue(user, 'PASSWORD_RESET');
         if (!token) return;
@@ -74,6 +75,7 @@ export class AccountService {
   }
 
   async resetPassword(token: string, password: string, address: string) {
+    // Answers with the account's school, so the person can be sent to the right sign-in page.
     this.limitAttempts(address);
     const found = await this.usable(this.prisma, token, 'PASSWORD_RESET');
     const problem = checkPasswordPolicy(password);
@@ -94,6 +96,8 @@ export class AccountService {
     this.mail.later(() =>
       this.mail.send(user.email, 'Your password was changed', `The password for this account was just changed and every signed-in session was ended.\n\nIf you did not do this, reset your password now at ${this.mail.link('/forgot-password')} and tell your school or platform administrator.`),
     );
+    const { school } = await this.prisma.user.findUniqueOrThrow({ where: { id: user.id }, select: { school: { select: { slug: true } } } });
+    return { school: school?.slug ?? null };
   }
 
   /** Sends a verification link to the signed-in person's own address. */
@@ -103,7 +107,7 @@ export class AccountService {
     if (!this.mail.available) throw noEmail();
     const token = await this.issue(user, 'EMAIL_VERIFICATION');
     if (!token) throw tooMany('A verification email was sent recently. Check your inbox, or try again later.');
-    this.mail.later(() => this.sendVerification(user.email, token));
+    this.mail.later(() => this.sendVerification(user, token));
     return { status: 'sent' as const };
   }
 
@@ -114,7 +118,7 @@ export class AccountService {
       const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { id: true, email: true, emailVerifiedAt: true } });
       if (user.emailVerifiedAt) return;
       const token = await this.issue(user, 'EMAIL_VERIFICATION');
-      if (token) await this.sendVerification(user.email, token);
+      if (token) await this.sendVerification(user, token);
     });
   }
 
@@ -139,7 +143,7 @@ export class AccountService {
    */
   async changeEmail(auth: AuthContext, newEmail: string, password: string, address: string) {
     const email = normalizeEmail(newEmail);
-    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: auth.user.id }, select: { id: true, email: true, passwordHash: true } });
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: auth.user.id }, select: { id: true, email: true, passwordHash: true, schoolId: true } });
     const attempt = await this.protection.reserveAttempt(user.id, address);
     if (!attempt.allowed) throw tooMany('Too many failed attempts. Try again later.');
     if (!(await this.passwords.verify(password, user.passwordHash))) {
@@ -153,7 +157,7 @@ export class AccountService {
     const inUse = () => new ConflictException({ statusCode: 409, code: 'EMAIL_IN_USE', message: 'That email address cannot be used.' });
     await this.prisma
       .$transaction(async (tx) => {
-        if (await tx.user.findUnique({ where: { email }, select: { id: true } })) throw inUse();
+        if (await tx.user.findFirst({ where: { email, schoolId: user.schoolId }, select: { id: true } })) throw inUse();
         await tx.user.update({ where: { id: user.id }, data: { email, emailVerifiedAt: null } });
         await tx.schoolMembership.updateMany({ where: { userId: user.id }, data: { requiresVerifiedEmail: true } });
         await this.supersede(tx, user.id);
@@ -172,11 +176,13 @@ export class AccountService {
 
   // --- Internals -------------------------------------------------------------
 
-  private sendVerification(email: string, token: string) {
+  private async sendVerification(user: { id: string; email: string }, token: string) {
+    // The link says which school, so that someone who has to sign in first is sent to the page that knows them.
+    const { school } = await this.prisma.user.findUniqueOrThrow({ where: { id: user.id }, select: { school: { select: { slug: true } } } });
     return this.mail.send(
-      email,
+      user.email,
       'Verify your email address',
-      `Sign in, then open this link within ${VERIFICATION_TOKEN_HOURS} hours to confirm this is your address:\n\n${this.mail.link('/verify-email', token)}\n\nIf you did not create an account, ignore this message.`,
+      `Sign in, then open this link within ${VERIFICATION_TOKEN_HOURS} hours to confirm this is your address:\n\n${this.mail.link(school ? `/verify-email?school=${school.slug}` : '/verify-email', token)}\n\nIf you did not create an account, ignore this message.`,
     );
   }
 

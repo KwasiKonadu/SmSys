@@ -15,7 +15,9 @@ function safeNext(value: string | null): string {
 export function LoginForm({ school }: { school?: string }) {
   const router = useRouter();
   const params = useSearchParams();
-  const [errors, setErrors] = useState<{ email?: string; password?: string }>({});
+  const [errors, setErrors] = useState<{ email?: string; password?: string }>(
+    {},
+  );
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -23,19 +25,23 @@ export function LoginForm({ school }: { school?: string }) {
     {
       expired: "Your session has expired. Sign in again to continue.",
       reset: "Your password was changed. Sign in with the new one.",
-      email: "Your email address was changed. Sign in with the new one, then verify it.",
-      activated: "Your account was created. Sign in, then verify your email address.",
+      email:
+        "Your email address was changed. Sign in with the new one, then verify it.",
+      activated:
+        "Your account was created. Sign in, then verify your email address.",
     }[params.get("reason") ?? ""] ?? null;
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
+    const element = event.currentTarget;
+    const form = new FormData(element);
     const email = String(form.get("email") ?? "").trim();
     const password = String(form.get("password") ?? "");
 
     const found: typeof errors = {};
     if (!email) found.email = "Enter your email address";
-    else if (!EMAIL_PATTERN.test(email)) found.email = "Enter a valid email address";
+    else if (!EMAIL_PATTERN.test(email))
+      found.email = "Enter a valid email address";
     if (!password) found.password = "Enter your password";
     setErrors(found);
     setFormError(null);
@@ -46,13 +52,18 @@ export function LoginForm({ school }: { school?: string }) {
       const response = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        // Which accounts the address can mean: this school's, or those belonging to no school.
+        body: JSON.stringify({ email, password, school }),
       });
 
       if (response.ok) {
         const next = safeNext(params.get("next"));
         router.replace(next !== "/" ? next : school ? `/${school}` : "/start");
         router.refresh();
+        // The page can stay mounted, hidden, after signing in; it must not come back stuck on "Signing in…".
+        // Nor keep the typed password.
+        element.reset();
+        setPending(false);
         return;
       }
       setFormError(
@@ -64,23 +75,15 @@ export function LoginForm({ school }: { school?: string }) {
         }[response.status] ?? "Something went wrong. Try again later.",
       );
     } catch {
-      setFormError("Could not reach the server. Check your connection and try again.");
+      setFormError(
+        "Could not reach the server. Check your connection and try again.",
+      );
     }
     setPending(false);
   }
 
   return (
     <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
-      {notice && (
-        <p role="status" className="rounded-md bg-foreground/5 px-3 py-2 text-sm">
-          {notice}
-        </p>
-      )}
-      {formError && (
-        <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
-          {formError}
-        </p>
-      )}
       <TextField
         id="email"
         name="email"
@@ -99,13 +102,28 @@ export function LoginForm({ school }: { school?: string }) {
         error={errors.password}
       />
       {/* A full page load: a client-side move keeps this form in the page, with the same field IDs. */}
-      {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-      <a href="/forgot-password" className="self-start text-sm underline">
+      <a
+        href={school ? `/forgot-password?school=${school}` : "/forgot-password"}
+        className="self-start text-sm link"
+      >
         Forgot your password?
       </a>
       <Button type="submit" disabled={pending}>
         {pending ? "Signing in…" : "Sign in"}
       </Button>
+      {notice && (
+        <p role="status" className="rounded-md bg-muted px-3 py-2 text-sm">
+          {notice}
+        </p>
+      )}
+      {formError && (
+        <p
+          role="alert"
+          className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700"
+        >
+          {formError}
+        </p>
+      )}
     </form>
   );
 }

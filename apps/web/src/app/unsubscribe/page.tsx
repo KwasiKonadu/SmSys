@@ -9,8 +9,8 @@ const API_URL = process.env.API_URL ?? "http://localhost:4000";
 /** Reached from an email, without signing in. Opening the page changes nothing: mail scanners follow links. */
 export default function UnsubscribePage(props: PageProps<"/unsubscribe">) {
   return (
-    <main className="mx-auto w-full max-w-md flex-1 p-8">
-      <h1 className="mb-4 text-2xl font-semibold">Email preferences</h1>
+    <main className="page">
+      <h1 className="mb-4 page-title">Email preferences</h1>
       <Suspense fallback={<p className="text-sm">Loading…</p>}><Content search={props.searchParams} /></Suspense>
     </main>
   );

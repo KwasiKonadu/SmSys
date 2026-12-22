@@ -496,9 +496,10 @@ describe('School configuration and academic structure', () => {
       const maths = (await subject(w, { name: 'Mathematics' }).expect(201)).body.id;
 
       const added = await w.admin.client.post(`${w.base}/subjects/${french}/offerings`).send({ unitIds: [g9], requirement: 'ELECTIVE' }).expect(201);
-      expect(added.body).toEqual({ added: 1, alreadyOffered: 0 });
+      expect(added.body).toMatchObject({ added: 1, alreadyOffered: 0 });
+      expect(added.body.offerings).toHaveLength(1); // the ids, so a teacher can be assigned at once
       await w.admin.client.post(`${w.base}/subjects/${maths}/offerings`).send({ unitIds: [g1, g9] }).expect(201);
-      expect((await w.admin.client.post(`${w.base}/subjects/${maths}/offerings`).send({ unitIds: [g1, g9] }).expect(201)).body).toEqual({ added: 0, alreadyOffered: 2 });
+      expect((await w.admin.client.post(`${w.base}/subjects/${maths}/offerings`).send({ unitIds: [g1, g9] }).expect(201)).body).toMatchObject({ added: 0, alreadyOffered: 2 });
 
       const atG1 = (await w.admin.client.get(`${w.base}/subjects`).query({ unitId: g1 }).expect(200)).body.subjects;
       expect(atG1.map((s: { name: string }) => s.name)).toEqual(['Mathematics']); // French is not taught in Grade 1

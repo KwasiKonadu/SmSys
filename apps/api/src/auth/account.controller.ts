@@ -19,13 +19,13 @@ export class AccountController {
   @Public()
   @Post('auth/password/forgot')
   @HttpCode(200)
-  forgot(@Body({ schema: z.object({ email }) }) body: { email: string }, @Req() request: Request) {
-    return this.accounts.requestPasswordReset(body.email, normalizeClientAddress(request.ip));
+  forgot(@Body({ schema: z.object({ email, school: z.string().trim().min(1).max(100).optional() }) }) body: { email: string; school?: string }, @Req() request: Request) {
+    return this.accounts.requestPasswordReset(body.email, normalizeClientAddress(request.ip), body.school);
   }
 
   @Public()
   @Post('auth/password/reset')
-  @HttpCode(204)
+  @HttpCode(200)
   reset(@Body({ schema: z.object({ token, password }) }) body: { token: string; password: string }, @Req() request: Request) {
     return this.accounts.resetPassword(body.token, body.password, normalizeClientAddress(request.ip));
   }

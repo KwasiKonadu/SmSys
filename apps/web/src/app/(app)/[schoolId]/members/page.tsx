@@ -10,7 +10,7 @@ export const metadata = { title: "People & access · School Management" };
 
 export default function MembersPage(props: PageProps<"/[schoolId]/members">) {
   return (
-    <main className="mx-auto w-full max-w-3xl flex-1 p-8">
+    <main className="page">
       <Suspense fallback={<p className="text-sm">Loading…</p>}>
         <Content params={props.params} />
       </Suspense>
@@ -35,8 +35,8 @@ async function Content({ params }: { params: Promise<{ schoolId: string }> }) {
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <h1 className="text-2xl font-semibold">People &amp; access</h1>
-        <p className="mt-1 text-sm text-foreground/70">Who can sign in to this school, and what each of them may do.</p>
+        <h1 className="page-title">People &amp; access</h1>
+        <p className="mt-1 text-sm text-muted-foreground">Who can sign in to this school, and what each of them may do.</p>
       </div>
       <MembersManager
         schoolId={schoolId}

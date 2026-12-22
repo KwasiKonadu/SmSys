@@ -87,13 +87,14 @@ describe('Student management', () => {
   }
 
   describe('student records', () => {
-    it('saves a draft from names alone, without any class or year, and records who created it', async () => {
+    it('saves a record from names alone, gives it the next admission number, and records who created it', async () => {
       const w = await world();
       const created = await student(w).expect(201);
-      expect(created.body).toMatchObject({ name: 'Ama Owusu', status: 'DRAFT', admissionNumber: null, dateOfBirth: null, photo: null, currentEnrollments: [], guardianCount: 0 });
+      expect(created.body).toMatchObject({ name: 'Ama Owusu', status: 'ACTIVE', admissionNumber: expect.stringMatching(/^\d{4}-0001$/), dateOfBirth: null, photo: null, currentEnrollments: [], guardianCount: 0 });
       const [event] = await events(w.id, 'STUDENT_CHANGED');
       expect(event).toMatchObject({ actorUserId: w.admin.user.id, schoolId: w.id });
-      expect(event.metadata).toMatchObject({ action: 'created', studentId: created.body.id, status: 'DRAFT' });
+      expect(event.metadata).toMatchObject({ action: 'created', studentId: created.body.id, status: 'ACTIVE' });
+      expect((await student(w, { status: 'DRAFT' }).expect(201)).body).toMatchObject({ status: 'DRAFT', admissionNumber: expect.stringMatching(/^\d{4}-0002$/) });
       expect(await prisma.enrollment.count()).toBe(0);
     });
 
@@ -108,7 +109,6 @@ describe('Student management', () => {
         status: 'ACTIVE', admissionNumber: 'ADM/2026/001', otherNames: 'Kofi', displayName: 'Ammy', gender: 'FEMALE', dateOfBirth: '2015-03-02', nationality: 'Ghanaian',
         postalAddress: 'P.O. Box 4', registeredOn: '2026-08-20', previousSchool: 'Sunrise Primary', transferInfo: 'Transfer letter 2026-08-01', extra: { House: 'Blue' },
       });
-      await student(w, { admissionNumber: undefined, status: 'ACTIVE' }).expect(400);
     });
 
     it('validates input and names the field', async () => {
@@ -145,13 +145,12 @@ describe('Student management', () => {
       expect(JSON.stringify(await prisma.auditEvent.findMany({ where: { schoolId: w.id } }))).not.toMatch(/FEMALE|"MALE"/);
     });
 
-    it('completes a draft later: it needs an admission number to become active, and only a draft may lack one', async () => {
+    it('completes a draft later; a record from before numbers were automatic is given one when it becomes active', async () => {
       const w = await world();
-      const d = await makeStudent(w);
-      expect((await w.admin.client.post(`${w.base}/students/${d.id}/status`).send({ status: 'ACTIVE' }).expect(400)).body.message[0]).toContain('admissionNumber');
-      await w.admin.client.patch(`${w.base}/students/${d.id}`).send({ admissionNumber: 'N-1' }).expect(200);
+      const d = await makeStudent(w, { status: 'DRAFT' });
+      await prisma.student.update({ where: { id: d.id }, data: { admissionNumber: null, admissionKey: null } });
       const now = await w.admin.client.post(`${w.base}/students/${d.id}/status`).send({ status: 'ACTIVE' }).expect(200);
-      expect(now.body).toMatchObject({ status: 'ACTIVE', registeredOn: expect.any(String) });
+      expect(now.body).toMatchObject({ status: 'ACTIVE', registeredOn: expect.any(String), admissionNumber: expect.stringMatching(/^\d{4}-\d{4}$/) });
       await w.admin.client.patch(`${w.base}/students/${d.id}`).send({ admissionNumber: null }).expect(400);
       await w.admin.client.post(`${w.base}/students/${d.id}/status`).send({ status: 'DRAFT' }).expect(409);
     });
@@ -176,7 +175,7 @@ describe('Student management', () => {
       const zed = await active(w, { firstName: 'Zed', lastName: 'Zulu', admissionNumber: 'S-100', email: 'zed@home.test', phone: '+233 24 000 1111', gender: 'MALE' });
       const bea = await active(w, { firstName: 'Bea', lastName: 'Adjei', admissionNumber: 'S-200', gender: 'FEMALE' });
       await active(w, { firstName: 'Cy', lastName: 'Boateng', admissionNumber: 'S-300' });
-      await makeStudent(w, { firstName: 'Drafty', lastName: 'Draft' });
+      await makeStudent(w, { firstName: 'Drafty', lastName: 'Draft', status: 'DRAFT' });
       await enroll(w, zed.id, { academicYearId: a.year.id, unitId: a.klass.id }).expect(201);
       await enroll(w, bea.id, { academicYearId: a.year.id, unitId: a.g1.id }).expect(201);
       const get = async (q: Record<string, unknown>) => (await w.admin.client.get(`${w.base}/students`).query(q).expect(200)).body;
@@ -194,7 +193,7 @@ describe('Student management', () => {
       expect(names(await get({ academicYearId: a.year.id, unitId: a.klass.id }))).toEqual(['Zed Zulu']);
       expect(names(await get({ academicYearId: a.year.id, enrolled: 'no' }))).toEqual(['Cy Boateng', 'Drafty Draft']);
       expect(names(await get({ academicYearId: a.next.id }))).toEqual([]);
-      expect(names(await get({ sort: 'number' }))).toEqual(['Zed Zulu', 'Bea Adjei', 'Cy Boateng', 'Drafty Draft']);
+      expect(names(await get({ sort: 'number' }))).toEqual(['Drafty Draft', 'Zed Zulu', 'Bea Adjei', 'Cy Boateng']);
       const page = await get({ pageSize: 2, page: 2 });
       expect(names(page)).toEqual(['Drafty Draft', 'Zed Zulu']);
       expect(page).toMatchObject({ total: 4, page: 2, pageSize: 2 });
@@ -508,7 +507,7 @@ describe('Student management', () => {
       await enroll(w, s.id, { academicYearId: a.year.id, unitId: a.klassNext.id }).expect(400); // a class of another year
       await w.admin.client.patch(`${w.base}/structure/units/${a.g3.id}`).send({ status: 'ARCHIVED' }).expect(200);
       await enroll(w, s.id, { academicYearId: a.year.id, unitId: a.g3.id }).expect(400); // archived class
-      const draft = await makeStudent(w, { firstName: 'Dra' });
+      const draft = await makeStudent(w, { firstName: 'Dra', status: 'DRAFT' });
       expect((await enroll(w, draft.id, { academicYearId: a.year.id, unitId: a.g1.id }).expect(409)).body.code).toBe('STUDENT_NOT_ACTIVE');
       await enroll(w, crypto.randomUUID(), { academicYearId: a.year.id, unitId: a.g1.id }).expect(404);
       await w.admin.client.post(`${w.base}/academic-years/${a.year.id}/complete`).send({}).expect(200);
@@ -1120,7 +1119,7 @@ describe('Student management', () => {
       const w = await world();
       const a = await academics(w);
       const [one, two] = [await active(w, { gender: 'FEMALE' }), await active(w, { gender: 'MALE' })];
-      await makeStudent(w);
+      await makeStudent(w, { status: 'DRAFT' });
       await enroll(w, one.id, { academicYearId: a.year.id, unitId: a.g1.id }).expect(201);
       await w.admin.client.post(`${w.base}/students/${one.id}/guardians`).send({ person: { firstName: 'G', lastName: 'H' }, relationshipType: 'PARENT', isPrimaryContact: true }).expect(201);
       await (await uploader(w))(two.id, { expiresOn: '2020-01-01' }).expect(201);

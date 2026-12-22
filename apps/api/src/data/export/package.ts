@@ -9,7 +9,7 @@ import { strToU8, Zip, ZipDeflate, ZipPassThrough } from 'fflate';
 export const PACKAGE_FORMAT = 'smsys-school-export';
 export const PACKAGE_VERSION = 1;
 /** The database schema the data files follow: the latest migration that shapes them. */
-export const PACKAGE_SCHEMA = '20261229090000_school_slug';
+export const PACKAGE_SCHEMA = '20270101090000_exam_types';
 const MAX_EXPANDED_BYTES = 8 * 1024 * 1024 * 1024;
 
 export interface PackageFile {

@@ -24,7 +24,7 @@ export class ExamScoresService {
     const items = [];
     for (const unit of units) {
       for (const subject of await this.s.subjectsForClass(client, schoolId, examId, unit.id)) {
-        if (!(await this.s.canWork(client, schoolId, scope, exam, unit.id, subject.id))) continue;
+        if (!(await this.s.canSee(client, schoolId, scope, exam, unit.id, subject.id))) continue;
         const components = await this.s.componentsFor(client, schoolId, examId, subject.id);
         if (components.length === 0) continue;
         const students = byUnit.get(unit.id) ?? 0;
@@ -48,7 +48,9 @@ export class ExamScoresService {
   /** One sheet: the eligible students of a class with the scores recorded for each component of the subject. */
   async sheet(schoolId: string, scope: Scope, examId: string, subjectId: string, unitId: string) {
     const exam = await this.s.loadExam(this.s.prisma, schoolId, examId);
-    if (!(await this.s.canWork(this.s.prisma, schoolId, scope, exam, unitId, subjectId))) throw notFound('Sheet');
+    if (!(await this.s.canSee(this.s.prisma, schoolId, scope, exam, unitId, subjectId))) throw notFound('Sheet');
+    const work = await this.s.canWork(this.s.prisma, schoolId, scope, exam, unitId, subjectId);
+    const oversee = await this.s.canOversee(this.s.prisma, schoolId, scope, exam, unitId);
     const unit = await this.s.prisma.structureUnit.findFirst({ where: { id: unitId, schoolId }, select: { id: true, name: true } });
     const subject = (await this.s.subjectsForClass(this.s.prisma, schoolId, examId, unitId)).find((x) => x.id === subjectId);
     if (!unit || !subject) throw notFound('Sheet');
@@ -76,7 +78,9 @@ export class ExamScoresService {
       .map(({ sort: _sort, ...rest }) => rest);
     return {
       examination: { id: exam.id, name: exam.name, status: exam.status, absentPolicy: exam.absentPolicy },
-      unit, subject, editable: exam.status === 'ACTIVE',
+      unit, subject, editable: exam.status === 'ACTIVE' && work,
+      /** What this person may do with the sheet: the subject's teacher enters, calculates and sends for review; the class teacher approves and finalizes. */
+      roles: { work, oversee },
       components: components.map((c) => ({ id: c.id, name: c.name, maxScore: c.maxScore.toFixed(2), weight: c.weight.toFixed(2) })),
       students,
     };

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { CompleteSetup } from "@/components/school/complete-setup";
 import { Badge } from "@/components/ui/badge";
@@ -19,29 +19,33 @@ const WHERE: Record<string, string> = {
 
 export default function SetupPage(props: PageProps<"/[schoolId]">) {
   return (
-    <main className="mx-auto w-full max-w-3xl flex-1 p-8">
+    <main className="page">
       <Suspense fallback={<p className="text-sm">Loading…</p>}>
-        <Content params={props.params} />
+        <Content params={props.params} searchParams={props.searchParams} />
       </Suspense>
     </main>
   );
 }
 
-async function Content({ params }: { params: Promise<{ schoolId: string }> }) {
+async function Content({ params, searchParams }: { params: Promise<{ schoolId: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { schoolId } = await params;
+  const { setup } = await searchParams;
   const result = await getOverview(schoolId);
   if (result.status !== "ok") notFound();
   const { data: school } = result;
   const can = await schoolPermissions(schoolId);
   const { items, complete } = school.setup;
+  // Once setup is finished the school's home is its dashboard. The account menu's Setup entry still opens this page.
+  const dashboard = [...can].some((k) => k.endsWith(".reports.read") || k === "school.reports.operational.read");
+  if ((complete || school.status === "OPERATIONAL") && dashboard && setup === undefined) redirect(`/${schoolId}/dashboard`);
   const required = items.filter((i) => i.required);
   const done = required.filter((i) => i.complete).length;
 
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <h1 className="text-2xl font-semibold">School setup</h1>
-        <p className="mt-1 text-sm text-foreground/70">
+        <h1 className="page-title">School setup</h1>
+        <p className="mt-1 text-sm text-muted-foreground">
           {school.status === "OPERATIONAL"
             ? "Setup is finished and the school is operational. You can still change any of this later."
             : `${done} of ${required.length} required steps done.`}
@@ -55,7 +59,7 @@ async function Content({ params }: { params: Promise<{ schoolId: string }> }) {
       )}
 
       <Section title="Checklist" description="Required steps must be done before the school can open. Recommended steps can wait.">
-        <ul className="flex flex-col divide-y divide-foreground/10" aria-label="Setup checklist">
+        <ul className="flex flex-col divide-y divide-border" aria-label="Setup checklist">
           {items.map((item) => (
             <li key={item.key} className="flex flex-wrap items-start justify-between gap-3 py-3 first:pt-0 last:pb-0">
               <div className="flex items-start gap-3">
@@ -64,14 +68,14 @@ async function Content({ params }: { params: Promise<{ schoolId: string }> }) {
                 </Badge>
                 <div>
                   <p className="text-sm font-medium">{item.label}</p>
-                  {item.detail && <p className="text-sm text-foreground/70">{item.detail}</p>}
+                  {item.detail && <p className="text-sm text-muted-foreground">{item.detail}</p>}
                   {!WHERE[item.key] && !item.complete && (
-                    <p className="text-sm text-foreground/70">Handled by the platform team.</p>
+                    <p className="text-sm text-muted-foreground">Handled by the platform team.</p>
                   )}
                 </div>
               </div>
               {WHERE[item.key] && (
-                <Link href={`/${schoolId}${WHERE[item.key]}`} className="text-sm underline">
+                <Link href={`/${schoolId}${WHERE[item.key]}`} className="text-sm link">
                   {item.complete ? "Review" : "Set up"}
                 </Link>
               )}
@@ -84,7 +88,7 @@ async function Content({ params }: { params: Promise<{ schoolId: string }> }) {
         (can.has("school.setup.complete") ? (
           <CompleteSetup schoolId={schoolId} ready={complete} />
         ) : (
-          <p className="text-sm text-foreground/70">Only a school administrator can open the school.</p>
+          <p className="text-sm text-muted-foreground">Only a school administrator can open the school.</p>
         ))}
     </div>
   );

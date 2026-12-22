@@ -8,6 +8,7 @@ import { Alert, Section } from "@/components/ui/section";
 import { TextField } from "@/components/ui/text-field";
 import { dateOnly, YEAR_STATUS, yearTone } from "@/lib/labels";
 import type { AcademicPeriod, AcademicYear } from "@/lib/types";
+import { PeriodTimeline } from "./period-timeline";
 import { useMutation } from "./use-mutation";
 
 /** What can be done to a year in each state: the API's action, its button, and whether to ask first. */
@@ -77,7 +78,7 @@ export function YearDetail({
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl font-semibold">{year.name}</h1>
+        <h1 className="page-title">{year.name}</h1>
         <Badge tone={yearTone(year.status)}>{YEAR_STATUS[year.status]}</Badge>
       </div>
 
@@ -155,7 +156,7 @@ export function YearDetail({
       </Section>
 
       {(usesPeriods || (year.periods?.length ?? 0) > 0) && (
-        <Section title="Periods" description="Terms, semesters or any divisions the school uses. They must sit inside the year and cannot overlap.">
+        <Section title="Periods" description="Terms, semesters or any divisions the school uses. They sit inside the year and cannot overlap; the gaps between them are the breaks.">
           <Periods schoolId={schoolId} year={year} editable={editable} />
         </Section>
       )}
@@ -180,19 +181,27 @@ function Periods({ schoolId, year, editable }: { schoolId: string; year: Academi
     }
   }
 
+  // A break chosen on the timeline becomes the new period's dates, ready to be trimmed and named.
+  function pick(gap: { startDate: string; endDate: string }) {
+    setStartDate(gap.startDate);
+    setEndDate(gap.endDate);
+    document.getElementById("period-name")?.focus();
+  }
+
   return (
     <div className="flex flex-col gap-4">
+      <PeriodTimeline year={year} periods={periods} draft={{ name: name.trim(), startDate, endDate }} onPick={editable ? pick : undefined} />
       {periods.length === 0 ? (
-        <p className="text-sm text-foreground/70">No periods yet.</p>
+        <p className="text-sm text-muted-foreground">No periods yet.</p>
       ) : (
-        <ul className="divide-y divide-foreground/10 rounded-md border border-foreground/15" aria-label="Periods">
+        <ul className="divide-y divide-border panel" aria-label="Periods">
           {periods.map((period) => (
             <PeriodRow key={`${period.id}-${period.updatedAt}`} schoolId={schoolId} period={period} editable={editable} />
           ))}
         </ul>
       )}
       {editable && (
-        <form onSubmit={create} className="flex flex-col gap-3 rounded-md border border-foreground/15 p-4" noValidate aria-label="New period">
+        <form onSubmit={create} className="flex flex-col gap-3 panel p-4" noValidate aria-label="New period">
           <h3 className="font-medium">Add a period</h3>
           {add.error && <Alert tone="error">{add.error}</Alert>}
           <div className="grid gap-4 sm:grid-cols-3">
@@ -224,10 +233,10 @@ function PeriodRow({ schoolId, period, editable }: { schoolId: string; period: A
       <li className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
         <div>
           <p className="font-medium">{period.name}</p>
-          <p className="text-sm text-foreground/70">
+          <p className="text-sm text-muted-foreground">
             {dateOnly(period.startDate)} to {dateOnly(period.endDate)}
           </p>
-          {error && <p className="text-sm text-red-600">{error}</p>}
+          {error && <p className="text-sm text-destructive">{error}</p>}
         </div>
         {editable && (
           <div className="flex gap-2">

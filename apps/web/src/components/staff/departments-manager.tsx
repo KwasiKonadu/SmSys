@@ -19,9 +19,9 @@ export function DepartmentsManager({ schoolId, data, people, canManage }: { scho
       <Section title="Departments" description="Groupings of staff the school chooses, such as Science, Administration or Sports. A person may belong to several.">
         <div className="flex flex-col gap-4">
           {data.departments.length === 0 ? (
-            <p className="text-sm text-foreground/70">No departments yet.</p>
+            <p className="text-sm text-muted-foreground">No departments yet.</p>
           ) : (
-            <ul className="divide-y divide-foreground/10 rounded-md border border-foreground/15" aria-label="Departments">
+            <ul className="divide-y divide-border panel" aria-label="Departments">
               {data.departments.map((d) => (
                 <DepartmentRow key={`${d.id}-${d.updatedAt}`} schoolId={schoolId} department={d} people={people} canManage={canManage} />
               ))}
@@ -33,9 +33,9 @@ export function DepartmentsManager({ schoolId, data, people, canManage }: { scho
       <Section title="Designations" description="Job titles the school uses, such as Head of Science or Bursar. A designation is not a permission and does not give anyone access.">
         <div className="flex flex-col gap-4">
           {data.designations.length === 0 ? (
-            <p className="text-sm text-foreground/70">No designations yet.</p>
+            <p className="text-sm text-muted-foreground">No designations yet.</p>
           ) : (
-            <ul className="divide-y divide-foreground/10 rounded-md border border-foreground/15" aria-label="Designations">
+            <ul className="divide-y divide-border panel" aria-label="Designations">
               {data.designations.map((d) => (
                 <DesignationRow key={`${d.id}-${d.updatedAt}`} schoolId={schoolId} designation={d} canManage={canManage} />
               ))}
@@ -62,12 +62,12 @@ function DepartmentRow({ schoolId, department, people, canManage }: { schoolId: 
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <p className="font-medium">
-            <Link className="underline" href={`/${schoolId}/departments/${department.id}`}>
+            <Link className="link" href={`/${schoolId}/departments/${department.id}`}>
               {department.name}
             </Link>{" "}
             {department.status === "INACTIVE" && <Badge tone="warn">Inactive</Badge>}
           </p>
-          <p className="text-foreground/70">
+          <p className="text-muted-foreground">
             {department.memberCount} member(s){department.head ? ` · Head: ${department.head.name}` : ""}
             {department.description ? ` · ${department.description}` : ""}
           </p>
@@ -123,7 +123,7 @@ function DepartmentForm({ schoolId, people }: { schoolId: string; people: Person
     <form
       noValidate
       aria-label="Add a department"
-      className="flex flex-col gap-3 rounded-md border border-foreground/15 p-4"
+      className="flex flex-col gap-3 panel p-4"
       onSubmit={async (event) => {
         event.preventDefault();
         const result = await run("add", `/schools/${schoolId}/staff-departments`, { json: { name: name.trim(), description: description.trim() || undefined, headStaffId: headId || undefined } });
@@ -157,8 +157,8 @@ function DesignationRow({ schoolId, designation, canManage }: { schoolId: string
         <p className="font-medium">
           {designation.name} {designation.status === "INACTIVE" && <Badge tone="warn">Inactive</Badge>}
         </p>
-        <p className="text-foreground/70">{designation.staffCount} staff</p>
-        {error && <p className="text-red-600">{error}</p>}
+        <p className="text-muted-foreground">{designation.staffCount} staff</p>
+        {error && <p className="text-destructive">{error}</p>}
       </div>
       {canManage && (
         <div className="flex gap-2">
@@ -210,16 +210,16 @@ export function DepartmentMembers({ schoolId, department, members, candidates, c
       <div className="flex flex-col gap-4">
         {error && <Alert tone="error">{error}</Alert>}
         {members.length === 0 ? (
-          <p className="text-sm text-foreground/70">No members yet.</p>
+          <p className="text-sm text-muted-foreground">No members yet.</p>
         ) : (
-          <ul aria-label="Members" className="divide-y divide-foreground/10 rounded-md border border-foreground/15">
+          <ul aria-label="Members" className="divide-y divide-border panel">
             {members.map((m) => (
               <li key={m.id} className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
                 <span>
-                  <Link className="underline" href={`/${schoolId}/staff/${m.id}`}>
+                  <Link className="link" href={`/${schoolId}/staff/${m.id}`}>
                     {m.name}
                   </Link>
-                  {department.head?.id === m.id && <span className="text-foreground/70"> · Head</span>}
+                  {department.head?.id === m.id && <span className="text-muted-foreground"> · Head</span>}
                 </span>
                 {canManage && (
                   <Button variant="secondary" disabled={busy !== null} aria-label={`Remove ${m.name}`} onClick={() => run("remove", `${base}/${m.id}`, { method: "DELETE" })}>

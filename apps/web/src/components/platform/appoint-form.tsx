@@ -63,7 +63,7 @@ export function AppointForm({
           <TextField id="admin-email" label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
         </div>
       )}
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && <p className="text-sm text-destructive">{error}</p>}
       <div>
         <Button onClick={submit} disabled={pending}>
           {pending ? "Working…" : submitLabel}

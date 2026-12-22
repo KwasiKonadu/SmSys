@@ -28,11 +28,11 @@ export function UploadForm({ schoolId, types, limits }: { schoolId: string; type
     <form onSubmit={submit} aria-label="Upload a file" className="flex flex-col gap-3">
       {error && <Alert tone="error">{error}</Alert>}
       <SelectField id="import-type" label="What the file contains" options={Object.fromEntries(types.map((t) => [t.type, t.label]))} value={type} onChange={(e) => setType(e.target.value)} />
-      <label className="flex flex-col gap-1.5 text-sm font-medium">
+      <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
         CSV or XLSX file
         <input type="file" accept=".csv,.txt,.tsv,.xlsx" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="text-sm font-normal" />
       </label>
-      <p className="text-xs text-foreground/60">At most {largest} and {limits.maxRows.toLocaleString("en")} rows. Nothing is written to your records until you have checked the preview and approved it.</p>
+      <p className="text-xs text-muted-foreground">At most {largest} and {limits.maxRows.toLocaleString("en")} rows. Nothing is written to your records until you have checked the preview and approved it.</p>
       <div><Button type="submit" disabled={busy !== null}>{busy ? "Uploading…" : "Upload"}</Button></div>
     </form>
   );

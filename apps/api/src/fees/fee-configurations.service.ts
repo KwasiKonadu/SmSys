@@ -5,11 +5,12 @@ import { assertFresh, conflict, FROZEN_YEAR_STATUSES, invalid, notFound } from '
 import { uniqueViolation } from '../staff/staff-support.js';
 import type { ConfigurationInput, ConfigurationUpdate } from './fee-schemas.js';
 import { DEFAULT_PAYMENT_METHODS, FeeSupport, fmt, Money } from './fee-support.js';
+import { applyFees, FEE_CHANGED, releaseFees } from './auto-fees.js';
 
 const include = {
   year: { select: { id: true, name: true, status: true } },
   units: { select: { unit: { select: { id: true, name: true, sortOrder: true, kind: { select: { name: true } } } } } },
-  _count: { select: { assignments: true } },
+  _count: { select: { assignments: { where: { supersededAt: null } } } },
 } satisfies Prisma.FeeConfigurationInclude;
 
 type Row = Prisma.FeeConfigurationGetPayload<{ include: typeof include }>;
@@ -24,8 +25,6 @@ export const presentConfiguration = (c: Row) => ({
   academicYear: c.year,
   units: c.units.map((u) => ({ id: u.unit.id, name: u.unit.name, kind: u.unit.kind?.name ?? null, sortOrder: u.unit.sortOrder })).sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name)),
   assignmentCount: c._count.assignments,
-  /** Once any enrolment has this fee, its amount and classes are fixed. */
-  locked: c._count.assignments > 0,
   createdAt: c.createdAt.toISOString(),
   updatedAt: c.updatedAt.toISOString(),
 });
@@ -97,7 +96,11 @@ export class FeeConfigurationsService {
 
   async create(schoolId: string, actorUserId: string, input: ConfigurationInput) {
     try {
-      const id = await this.s.write(schoolId, (tx) => this.insert(tx, schoolId, actorUserId, input));
+      const id = await this.s.write(schoolId, async (tx) => {
+        const created = await this.insert(tx, schoolId, actorUserId, input);
+        await applyFees(tx, this.s.config, schoolId, actorUserId);
+        return created;
+      });
       return await this.get(schoolId, id);
     } catch (error) {
       throw uniqueViolation(error, 'FEE_CONFIGURATION_EXISTS', 'That fee name or class is already in use for the year');
@@ -107,7 +110,7 @@ export class FeeConfigurationsService {
   async update(schoolId: string, id: string, actorUserId: string, input: ConfigurationUpdate) {
     try {
       await this.s.write(schoolId, async (tx) => {
-        const current = await tx.feeConfiguration.findFirst({ where: { id, schoolId }, include: { year: true, units: true, _count: { select: { assignments: true } } } });
+        const current = await tx.feeConfiguration.findFirst({ where: { id, schoolId }, include: { year: true, units: true } });
         if (!current) throw notFound('Fee configuration');
         assertFresh(current.updatedAt, input.expectedUpdatedAt);
         const frozen = (FROZEN_YEAR_STATUSES as readonly string[]).includes(current.year.status);
@@ -117,9 +120,6 @@ export class FeeConfigurationsService {
         const amountChanges = newAmount !== undefined && !newAmount.eq(current.amount);
         const unitsChange = newUnits !== undefined && (newUnits.length !== currentUnits.length || newUnits.some((u, i) => u !== currentUnits[i]));
         if (amountChanges || unitsChange) {
-          if (current._count.assignments > 0) {
-            throw conflict('FEE_CONFIGURATION_ASSIGNED', 'This fee has been assigned to enrolments, so its amount and classes are fixed. Deactivate it and create a new fee instead.');
-          }
           if (frozen) throw conflict('ACADEMIC_YEAR_LOCKED', `${current.year.name} is ${current.year.status.toLowerCase()}; its fees can no longer be changed`);
         }
         const willBe = input.status ?? current.status;
@@ -151,6 +151,11 @@ export class FeeConfigurationsService {
           configurationId: id, name: saved.name, academicYear: current.year.name, changed,
           ...(amountChanges ? { amountBefore: fmt(current.amount), amountAfter: fmt(saved.amount) } : {}),
         });
+        // Students with nothing paid yet get the fee as it now is; money already paid keeps the fee it was paid against.
+        if (amountChanges || unitsChange) {
+          await releaseFees(tx, this.s.config, schoolId, actorUserId, { feeConfigurationId: id, ...(!amountChanges && { unitId: { notIn: finalUnits } }) }, FEE_CHANGED);
+        }
+        await applyFees(tx, this.s.config, schoolId, actorUserId);
       });
       return await this.get(schoolId, id);
     } catch (error) {

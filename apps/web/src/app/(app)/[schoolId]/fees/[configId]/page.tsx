@@ -10,7 +10,7 @@ export const metadata = { title: "Fee · School Management" };
 
 export default function FeePage(props: PageProps<"/[schoolId]/fees/[configId]">) {
   return (
-    <main className="mx-auto w-full max-w-3xl flex-1 p-8">
+    <main className="page">
       <Suspense fallback={<p className="text-sm">Loading…</p>}><Content params={props.params} /></Suspense>
     </main>
   );
@@ -25,8 +25,8 @@ async function Content({ params }: { params: Promise<{ schoolId: string; configI
   if (fee.status !== "ok" || structure.status !== "ok") notFound();
   return (
     <div className="flex flex-col gap-4">
-      <h1 className="text-2xl font-semibold">{fee.data.name}</h1>
-      {fee.data.locked && <Alert tone="info">{fee.data.assignmentCount} enrolment(s) have this fee. Its amount and classes are fixed; to charge something different, deactivate it and create a new fee.</Alert>}
+      <h1 className="page-title">{fee.data.name}</h1>
+      {fee.data.assignmentCount > 0 && <Alert tone="info">{fee.data.assignmentCount} student(s) have this fee. A new amount or class list applies to those who have paid nothing yet; those who have paid keep what they were charged.</Alert>}
       <FeeConfigurationForm schoolId={schoolId} years={structure.data.years} units={structure.data.units} fee={fee.data} currency={fee.data.currency} />
     </div>
   );

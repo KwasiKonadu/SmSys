@@ -18,13 +18,13 @@ export function TemplateEditor({ schoolId, catalogue, templates, canManage }: { 
   return (
     <div className="flex flex-col gap-6">
       <Section title="School templates" description="Where there is no active template, the built-in text is used.">
-        {templates.length === 0 ? <p className="text-sm text-foreground/70">No templates yet.</p> : (
+        {templates.length === 0 ? <p className="text-sm text-muted-foreground">No templates yet.</p> : (
           <table aria-label="Templates" className="w-full text-left text-sm">
             <thead><tr><th className="py-2 font-medium">Name</th><th className="py-2 font-medium">Event</th><th className="py-2 font-medium">Channel</th><th className="py-2 font-medium">Version</th><th className="py-2 font-medium">State</th></tr></thead>
-            <tbody className="divide-y divide-foreground/10">
+            <tbody className="divide-y divide-border">
               {templates.map((t) => (
                 <tr key={t.id}>
-                  <td className="py-2"><button type="button" className="underline" onClick={() => { setEventType(t.eventType); setChannel(t.channel); }}>{t.name}</button></td>
+                  <td className="py-2"><button type="button" className="link" onClick={() => { setEventType(t.eventType); setChannel(t.channel); }}>{t.name}</button></td>
                   <td className="py-2">{catalogue.events.find((e) => e.type === t.eventType)?.label ?? t.eventType}</td>
                   <td className="py-2">{CHANNEL_LABELS[t.channel]}</td><td className="py-2">{t.version}</td><td className="py-2">{t.active ? "Active" : "Inactive"}</td>
                 </tr>
@@ -63,14 +63,14 @@ function Fields({ schoolId, event, channel, existing, canManage }: { schoolId: s
     }}>
       {error && <Alert tone="error">{problems.length ? <ul>{problems.map((p) => <li key={p}>{p}</li>)}</ul> : error}</Alert>}
       {saved && <Alert tone="good">Template saved.</Alert>}
-      <p className="text-sm text-foreground/70">You can use: {event.variables.map((v) => `{{${v}}}`).join(", ")}</p>
+      <p className="text-sm text-muted-foreground">You can use: {event.variables.map((v) => `{{${v}}}`).join(", ")}</p>
       <fieldset disabled={!canManage} className="flex flex-col gap-3">
         <TextField id="template-name" label="Template name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} error={fields.name} />
         <TextField id="template-subject" label={channel === "SMS" ? "Subject (not sent by SMS)" : "Subject or title"} value={form.subject} onChange={(e) => setForm({ ...form, subject: e.target.value })} error={fields.subject} />
         <TextAreaField id="template-body" label="Message" value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} error={fields.body} />
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.active} onChange={(e) => setForm({ ...form, active: e.target.checked })} />Active</label>
       </fieldset>
-      {preview && <div aria-label="Preview" role="region" className="rounded-md bg-foreground/5 p-3 text-sm"><p className="font-medium">{preview.subject}</p><p className="whitespace-pre-line">{preview.body}</p></div>}
+      {preview && <div aria-label="Preview" role="region" className="rounded-md bg-muted p-3 text-sm"><p className="font-medium">{preview.subject}</p><p className="whitespace-pre-line">{preview.body}</p></div>}
       {canManage && (
         <div className="flex gap-2">
           <Button type="submit" disabled={busy !== null}>Save template</Button>

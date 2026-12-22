@@ -35,22 +35,34 @@ export const gradingSystemSchema = z
 export const gradingUpdateSchema = z.object({ name: z.string().trim().min(1).max(60).optional(), description: optional(text(200, 1)), active: z.boolean().optional() }).strict();
 export const gradingVersionSchema = z.object({ bands: z.array(bandSchema).min(1, 'Add at least one grade band').max(30), note: optional(text(200, 1)) }).strict();
 
+export const examTypeSchema = z
+  .object({
+    name: z.string().trim().min(1, 'A name is required').max(60),
+    absentPolicy: z.enum(['ZERO', 'EXCLUDE', 'INCOMPLETE']).default('INCOMPLETE'),
+    components: z.array(z.object({ name: z.string().trim().min(1, 'Name every part').max(60), maxScore, weight }).strict()).min(1, 'Add at least one part').max(10),
+  })
+  .strict();
+
 export const examSchema = z
   .object({
     academicYearId: z.uuid(),
     academicPeriodId: z.uuid().nullable().optional(),
-    name: z.string().trim().min(1, 'A name is required').max(80),
+    /** Made from the type and period when left out. */
+    name: z.string().trim().min(1, 'A name is required').max(80).optional(),
+    examTypeId: z.uuid().optional(),
     description: optional(text(300, 1)),
     startsOn: date.optional(),
     endsOn: date.optional(),
+    /** The school's grades when left out. */
     gradingSystemId: z.uuid().nullable().optional(),
-    absentPolicy: z.enum(['ZERO', 'EXCLUDE', 'INCOMPLETE']).default('INCOMPLETE'),
+    absentPolicy: z.enum(['ZERO', 'EXCLUDE', 'INCOMPLETE']).optional(),
     unitIds: uuids().default([]),
     subjectIds: uuids().default([]),
     /** Start from another examination's components. */
     copyComponentsFrom: z.uuid().optional(),
   })
-  .strict();
+  .strict()
+  .refine((v) => v.name || v.examTypeId, { message: 'A name is required', path: ['name'] });
 export const examUpdateSchema = z
   .object({
     name: z.string().trim().min(1).max(80).optional(),
@@ -115,3 +127,4 @@ export type ComponentInput = z.infer<typeof componentSchema>;
 export type BandInput = z.infer<typeof bandSchema>;
 export type ResultQuery = z.infer<typeof resultQuery>;
 export type ReportQuery = z.infer<typeof reportQuery>;
+export type ExamTypeInput = z.infer<typeof examTypeSchema>;

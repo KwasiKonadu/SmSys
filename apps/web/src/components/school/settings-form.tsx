@@ -163,20 +163,20 @@ export function SettingsForm({ schoolId, settings, canManage }: { schoolId: stri
                 </label>
               ))}
             </div>
-            {fields.workingDays && <p className="text-sm text-red-600">{fields.workingDays}</p>}
+            {fields.workingDays && <p className="text-sm text-destructive">{fields.workingDays}</p>}
           </fieldset>
           <label className="flex items-start gap-2 text-sm">
             <input type="checkbox" className="mt-1" checked={usesPeriods} disabled={disabled} onChange={(e) => (setSaved(false), setUsesPeriods(e.target.checked))} />
             <span>
               The academic year is divided into periods
-              <span className="block text-foreground/70">Terms, semesters, trimesters or similar. Turn off if this school does not use them.</span>
+              <span className="block text-muted-foreground">Terms, semesters, trimesters or similar. Turn off if this school does not use them.</span>
             </span>
           </label>
           <label className="flex items-start gap-2 text-sm">
             <input type="checkbox" className="mt-1" checked={overlap} disabled={disabled} onChange={(e) => (setSaved(false), setOverlap(e.target.checked))} />
             <span>
               Academic years may overlap
-              <span className="block text-foreground/70">Allows several active years at once, for schools running parallel calendars.</span>
+              <span className="block text-muted-foreground">Allows several active years at once, for schools running parallel calendars.</span>
             </span>
           </label>
           <SelectField
@@ -195,7 +195,7 @@ export function SettingsForm({ schoolId, settings, canManage }: { schoolId: stri
         <div className="flex flex-wrap items-end gap-4">
           {text("primaryColor", "Accent colour", { placeholder: "#1a73e8", hint: "Six-digit hex, like #1a73e8." })}
           {/^#[0-9a-fA-F]{6}$/.test(values.primaryColor) && (
-            <span aria-label="Colour preview" className="mb-1.5 h-8 w-8 rounded border border-foreground/20" style={{ backgroundColor: values.primaryColor }} />
+            <span aria-label="Colour preview" className="mb-1.5 h-8 w-8 rounded border border-input" style={{ backgroundColor: values.primaryColor }} />
           )}
         </div>
       </Section>
@@ -207,7 +207,7 @@ export function SettingsForm({ schoolId, settings, canManage }: { schoolId: stri
           </Button>
         </div>
       ) : (
-        <p className="text-sm text-foreground/70">You can view these settings but not change them.</p>
+        <p className="text-sm text-muted-foreground">You can view these settings but not change them.</p>
       )}
     </form>
   );

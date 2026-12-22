@@ -11,7 +11,7 @@ export const metadata = { title: "School settings · School Management" };
 
 export default function SettingsPage(props: PageProps<"/[schoolId]/settings">) {
   return (
-    <main className="mx-auto w-full max-w-3xl flex-1 p-8">
+    <main className="page">
       <Suspense fallback={<p className="text-sm">Loading…</p>}>
         <Content params={props.params} />
       </Suspense>
@@ -35,7 +35,7 @@ async function Content({ params }: { params: Promise<{ schoolId: string }> }) {
 
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-2xl font-semibold">School settings</h1>
+      <h1 className="page-title">School settings</h1>
       <Section title="Logo" description="Shown in the school's header. Kept private to the school's members.">
         <LogoPanel
           schoolId={schoolId}

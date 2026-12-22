@@ -37,7 +37,7 @@ export function InvitationNotice({ appointment, onDismiss }: { appointment: Appo
         It is shown only once and works until {formatDate(appointment.invitationExpiresAt ?? null)}. Whoever
         holds it can take up the school as its administrator, so send it only to them.
       </p>
-      <input readOnly value={link} aria-label="Invitation link" onFocus={(e) => e.currentTarget.select()} className="mt-2 w-full rounded-md border border-foreground/25 bg-background px-2 py-1.5 font-mono text-xs" />
+      <input readOnly value={link} aria-label="Invitation link" onFocus={(e) => e.currentTarget.select()} className="mt-2 w-full px-2 py-1.5 font-mono text-xs text-sm" />
       <div className="mt-2 flex gap-2">
         <Button
           variant="secondary"

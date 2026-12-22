@@ -2,7 +2,7 @@ import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { normalizeClientAddress } from './client-address.js';
-import { normalizeEmail } from './email.js';
+import { accountAt } from './find-account.js';
 import { LoginProtection, TooManyAttemptsException } from './login-protection.service.js';
 import { PasswordService } from './password.service.js';
 import { SessionService } from './session.service.js';
@@ -35,7 +35,7 @@ export class AuthService {
    * account that has 30 failures from any addresses.
    */
   async login(
-    input: { email: string; password: string },
+    input: { email: string; password: string; school?: string },
     meta: ClientMeta,
     previousSessionToken?: string,
   ) {
@@ -55,8 +55,8 @@ export class AuthService {
       throw error;
     }
 
-    const user = await this.prisma.user.findUnique({
-      where: { email: normalizeEmail(input.email) },
+    const user = await this.prisma.user.findFirst({
+      where: accountAt(input.email, input.school),
     });
 
     const fail = async (reason: string, userId?: string): Promise<never> => {

@@ -70,6 +70,9 @@ describe('Database', () => {
       expect.stringMatching(/_foundation_hardening$/),
       expect.stringMatching(/_account_lifecycle$/),
       expect.stringMatching(/_school_slug$/),
+      expect.stringMatching(/_school_accounts$/),
+      expect.stringMatching(/_enrollment_electives$/),
+      expect.stringMatching(/_exam_types$/),
     ]);
   });
 

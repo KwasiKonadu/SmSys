@@ -10,7 +10,7 @@ export const metadata = { title: "Add staff member · School Management" };
 
 export default function NewStaffPage(props: PageProps<"/[schoolId]/staff/new">) {
   return (
-    <main className="mx-auto w-full max-w-3xl flex-1 p-8">
+    <main className="page">
       <Suspense fallback={<p className="text-sm">Loading…</p>}>
         <Content params={props.params} />
       </Suspense>
@@ -27,7 +27,7 @@ async function Content({ params }: { params: Promise<{ schoolId: string }> }) {
   if (!can.has("school.staff.manage")) return <Alert tone="warn">You are not allowed to add staff.</Alert>;
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-2xl font-semibold">Add staff member</h1>
+      <h1 className="page-title">Add staff member</h1>
       <StaffForm
         schoolId={schoolId}
         designations={groups.data.designations.filter((d) => d.status === "ACTIVE")}

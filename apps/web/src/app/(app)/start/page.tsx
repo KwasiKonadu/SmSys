@@ -5,7 +5,7 @@ import { getAccess } from "@/lib/server-api";
 /** Where signing in leads: the platform for its administrators, a person's school if they have just one. */
 export default function StartPage() {
   return (
-    <Suspense fallback={<p className="p-8 text-sm">Loading…</p>}>
+    <Suspense fallback={<p className="page text-sm">Loading…</p>}>
       <Go />
     </Suspense>
   );

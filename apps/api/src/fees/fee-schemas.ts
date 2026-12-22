@@ -55,18 +55,6 @@ export const methodUpdateSchema = z
   .object({ name: z.string().trim().min(1).max(60).optional(), sortOrder: z.number().int().min(0).max(1000).optional(), status: z.enum(['ACTIVE', 'INACTIVE']).optional() })
   .strict();
 
-export const bulkSchema = z
-  .object({ academicYearId: z.uuid(), enrollmentIds: z.array(z.uuid()).min(1, 'Choose at least one enrolment').max(2000) })
-  .strict();
-
-export const previewQuery = z.object({
-  academicYearId: z.uuid(),
-  unitId: z.uuid().optional(),
-  configurationId: z.uuid().optional(),
-  /** Which enrolments to consider: those without a fee yet (default), or all of them. */
-  show: z.enum(['unassigned', 'all']).default('unassigned'),
-});
-
 export const correctionSchema = z
   .object({
     reason,

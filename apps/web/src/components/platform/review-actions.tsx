@@ -113,7 +113,7 @@ export function ReviewActions({
           </div>
 
           {panel === "approve" && (
-            <div className="flex flex-col gap-4 rounded-md border border-foreground/15 p-4">
+            <div className="flex flex-col gap-4 panel p-4">
               <AppointForm
                 registrantAccount={registration.registrantAccount}
                 defaults={{ name: registration.adminName, email: registration.adminEmail }}
@@ -129,7 +129,7 @@ export function ReviewActions({
             </div>
           )}
           {(panel === "return" || panel === "reject") && (
-            <div className="flex flex-col gap-3 rounded-md border border-foreground/15 p-4">
+            <div className="flex flex-col gap-3 panel p-4">
               <TextAreaField
                 id="decision-reason"
                 label={panel === "return" ? "What must the registrant correct?" : "Why is this registration rejected?"}
@@ -155,7 +155,7 @@ export function ReviewActions({
         </p>
       )}
       {status === "REJECTED" && <p className="text-sm">Rejected{registration.decisionReason ? `: ${registration.decisionReason}` : ""}.</p>}
-      {status === "APPROVED" && <p className="text-sm">Approved. Manage the school below.</p>}
+      {status === "APPROVED" && <p data-quiet className="text-sm">Approved.</p>}
     </div>
   );
 }

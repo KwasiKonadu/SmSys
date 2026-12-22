@@ -24,12 +24,13 @@ export async function newActor(browser: Browser): Promise<Actor> {
   return { context, page: await context.newPage() };
 }
 
-export async function signIn(page: Page, email: string, password: string) {
-  await page.goto('/login');
+/** At a school's own sign-in page when `school` (its address) is given; otherwise the platform's. */
+export async function signIn(page: Page, email: string, password: string, school?: string) {
+  await page.goto(school ? `/${school}/login` : '/login');
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Account menu' })).toBeVisible();
 }
 
 export async function signInAsAdmin(page: Page) {
@@ -45,7 +46,7 @@ export async function emailedLink(email: string, path: '/verify-email' | '/reset
       const sent = (await (await fetch(process.env.E2E_MAIL_URL!)).json()) as { to: string; text: string }[];
       found = sent
         .filter((m) => m.to === email)
-        .flatMap((m) => m.text.match(new RegExp(`http\\S+${path}#token=[A-Za-z0-9_-]+`)) ?? [])
+        .flatMap((m) => m.text.match(new RegExp(`http\\S+${path}(?:\\?school=[a-z0-9-]+)?#token=[A-Za-z0-9_-]+`)) ?? [])
         .at(-1);
       return found;
     })
@@ -155,7 +156,7 @@ export async function submitNewRegistration(page: Page, school: School) {
 export async function openInPlatform(page: Page, schoolName: string) {
   await page.goto('/platform/schools');
   await page.getByLabel('Search').fill(schoolName);
-  await page.getByRole('button', { name: 'Filter' }).click();
+  await page.getByLabel('Search').press('Enter');
   await page.getByRole('link', { name: schoolName }).click();
   await expect(page.getByRole('heading', { name: schoolName, level: 1 })).toBeVisible();
 }
@@ -165,12 +166,16 @@ export async function reviewAndAcceptDocuments(page: Page) {
   await page.getByRole('button', { name: 'Start review' }).click();
   // Documents are optional, so nothing waits for them; any that were sent are still accepted here.
   await expect(page.getByText('It can be approved.')).toBeVisible();
+  await openTab(page, 'Verification');
   const accept = page.getByRole('button', { name: 'Accept', exact: true, disabled: false });
   for (let left = await accept.count(); left > 0; left--) {
     await accept.first().click();
     await expect(accept).toHaveCount(left - 1);
   }
 }
+
+/** A tab on a profile page. */
+export const openTab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true }).filter({ visible: true }).click();
 
 /** The page's own alerts, not the framework's route announcer, which is also an alert. */
 export const alertOf = (page: Page) => page.locator('[role="alert"]:not(#__next-route-announcer__)');
@@ -199,8 +204,8 @@ export async function approvedSchool(browser: Browser, overrides: Partial<School
   await platform.page.getByRole('button', { name: 'Approve and appoint' }).click();
   await expect(platform.page.getByText('now administers the school.')).toBeVisible();
 
+  // Their school is their home.
   await registrant.page.goto('/');
-  await registrant.page.getByRole('link', { name: school.name }).click();
   await expect(registrant.page.getByRole('heading', { name: 'School setup' })).toBeVisible();
   const base = schoolPath(registrant.page);
   return { school, registrant, platform, base };
@@ -226,18 +231,21 @@ export async function finishSetupSteps(page: Page, base: string) {
   await expect(page.getByText('Active', { exact: true }).first()).toBeVisible();
 
   await open(page, `${base}/structure`);
-  await field(page, 'Tier name').fill('Grade');
-  await page.getByRole('button', { name: 'Add tier' }).click();
-  await field(page, 'Grade name').fill('Grade 1');
-  await page.getByRole('button', { name: 'Add grade' }).click();
-  await expect(page.getByRole('list', { name: 'Grades' }).getByText('Grade 1')).toBeVisible();
+  await page.getByRole('button', { name: 'Add tier', exact: true }).click();
+  await page.getByLabel('Tier name').fill('Grade');
+  await page.getByLabel('Repeat every year').uncheck();
+  await page.getByRole('button', { name: 'Save tier' }).click();
+  await page.getByRole('button', { name: 'Add grade', exact: true }).click();
+  await page.getByLabel('Grade name').fill('Grade 1');
+  await page.getByRole('button', { name: 'Save grade' }).click();
+  await expect(page.getByRole('table', { name: 'Grades' }).getByRole('cell', { name: 'Grade 1', exact: true })).toBeVisible();
 }
 
 /** Opens a school from the home page, the way its administrator would, and returns its base path. */
 export async function openSchool(page: Page, schoolName: string) {
   await page.goto('/');
-  await page.getByRole('link', { name: schoolName }).click();
   await expect(page.getByRole('heading', { name: 'School setup' })).toBeVisible();
+  await expect(page.getByText(schoolName).filter({ visible: true }).first()).toBeVisible();
   return schoolPath(page);
 }
 

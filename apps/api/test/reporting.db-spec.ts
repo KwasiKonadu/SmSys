@@ -226,6 +226,8 @@ describe('Reports and dashboard', () => {
       // No register today: nothing, and nobody absent.
       const board = await s.dashboard();
       expect(board.attendance).toMatchObject({ date: today, registers: 0, absent: 0, percentage: null, unsubmitted: [{ unit: 'Class B', registers: 1 }] });
+      // The trend covers earlier days with submitted registers, oldest first.
+      expect(board.attendance.trend).toMatchObject([{ date: '2026-09-07', present: 1, absent: 1, percentage: 50 }, { date: '2026-09-08', present: 0, absent: 1, percentage: 0 }]);
     });
 
     it('reports finalized results as recorded, never recalculated, and drafts never as outcomes', async () => {

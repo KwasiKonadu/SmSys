@@ -117,7 +117,7 @@ export function MappingForm({ schoolId, job, type, templates, canSaveTemplates }
       )}
       <div><Button type="submit" disabled={busy !== null}>Check the file</Button></div>
       {canSaveTemplates && (
-        <div className="flex flex-wrap items-end gap-3 border-t border-foreground/10 pt-3">
+        <div className="flex flex-wrap items-end gap-3 border-t border-border pt-3">
           <TextField id="template-name" label="Save this mapping as" value={templateName} onChange={(e) => setTemplateName(e.target.value)} />
           <Button
             type="button"

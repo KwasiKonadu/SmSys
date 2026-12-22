@@ -39,16 +39,16 @@ export function EnrollmentPanel({
       <div className="flex flex-col gap-4">
         {error && <Alert tone="error">{error}</Alert>}
         {history.enrollments.length === 0 ? (
-          <p className="text-sm text-foreground/70">Not enrolled in any academic year.</p>
+          <p className="text-sm text-muted-foreground">Not enrolled in any academic year.</p>
         ) : (
-          <ul aria-label="Enrolments" className="divide-y divide-foreground/10 rounded-md border border-foreground/15">
+          <ul aria-label="Enrolments" className="divide-y divide-border panel">
             {history.enrollments.map((e) => (
               <li key={e.id} className="flex flex-col gap-2 px-3 py-2 text-sm">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span>
                     <strong>{e.academicYear.name}</strong> · {e.unit.name}
                     {e.rollNumber && ` · roll ${e.rollNumber}`}
-                    <span className="text-foreground/60"> · from {dateOnly(e.enrolledOn)}{e.endedOn ? ` to ${dateOnly(e.endedOn)}` : ""}</span>
+                    <span className="text-muted-foreground"> · from {dateOnly(e.enrolledOn)}{e.endedOn ? ` to ${dateOnly(e.endedOn)}` : ""}</span>
                   </span>
                   <span className="flex items-center gap-2">
                     <Badge tone={e.status === "ACTIVE" ? "good" : "neutral"}>{ENROLLMENT_STATUS[e.status]}</Badge>
@@ -81,13 +81,13 @@ export function EnrollmentPanel({
         {history.transitions.length > 0 && (
           <details className="text-sm">
             <summary className="cursor-pointer">Movements ({history.transitions.length})</summary>
-            <ol aria-label="Enrolment movements" className="mt-2 divide-y divide-foreground/10">
+            <ol aria-label="Enrolment movements" className="mt-2 divide-y divide-border">
               {history.transitions.map((t) => (
                 <li key={t.id} className="py-1.5">
                   {TRANSITION_LABEL[t.kind] ?? t.kind}
                   {t.fromUnit && t.toUnit ? `: ${t.fromUnit} to ${t.toUnit}` : t.toUnit ? `: ${t.toUnit}` : t.fromUnit ? `: from ${t.fromUnit}` : ""}
                   {t.toYear ? ` (${t.toYear})` : t.fromYear ? ` (${t.fromYear})` : ""}
-                  <span className="text-foreground/60"> · {t.performedBy} · <Moment value={t.performedAt} /></span>
+                  <span className="text-muted-foreground"> · {t.performedBy} · <Moment value={t.performedAt} /></span>
                 </li>
               ))}
             </ol>
@@ -118,7 +118,7 @@ export function EnrollmentPanel({
             </div>
           </form>
         )}
-        {canManage && studentStatus !== "ACTIVE" && <p className="text-sm text-foreground/70">Only active students can be enrolled.</p>}
+        {canManage && studentStatus !== "ACTIVE" && <p className="text-sm text-muted-foreground">Only active students can be enrolled.</p>}
       </div>
     </Section>
   );

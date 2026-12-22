@@ -28,21 +28,21 @@ export function StaffDocumentsPanel({ schoolId, staffId, documents, canManage }:
       <div className="flex flex-col gap-4">
         {error && <Alert tone="error">{error}</Alert>}
         {documents.length === 0 ? (
-          <p className="text-sm text-foreground/70">No documents.</p>
+          <p className="text-sm text-muted-foreground">No documents.</p>
         ) : (
-          <ul aria-label="Documents" className="divide-y divide-foreground/10 rounded-md border border-foreground/15">
+          <ul aria-label="Documents" className="divide-y divide-border panel">
             {documents.map((d) => (
               <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
                 <div>
                   <p className="font-medium">{d.title}</p>
-                  <p className="text-foreground/70">
+                  <p className="text-muted-foreground">
                     {d.category} · {d.fileName}
                     {d.expiresOn && ` · expires ${dateOnly(d.expiresOn)}`}
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
                   {d.expired && <Badge tone="bad">Expired</Badge>}
-                  <a className="underline" href={`/api${base}/${d.id}/content`} download>
+                  <a className="link" href={`/api${base}/${d.id}/content`} download>
                     Download {d.title}
                   </a>
                   {canManage && (
@@ -93,11 +93,11 @@ export function StaffDocumentsPanel({ schoolId, staffId, documents, canManage }:
             <TextField id="document-issued" label="Issued on" type="date" value={issuedOn} onChange={(e) => setIssuedOn(e.target.value)} />
             <TextField id="document-expires" label="Expires on" type="date" value={expiresOn} onChange={(e) => setExpiresOn(e.target.value)} />
             <div className="flex flex-col gap-1.5 sm:col-span-2">
-              <label htmlFor="document-file" className="text-sm font-medium">
+              <label htmlFor="document-file" className="text-xs font-medium text-muted-foreground">
                 File
               </label>
               <input key={fileKey} id="document-file" type="file" accept="application/pdf,image/png,image/jpeg" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
-              <p className="text-xs text-foreground/60">PDF, PNG or JPEG, up to 5 MiB.</p>
+              <p className="text-xs text-muted-foreground">PDF, PNG or JPEG, up to 5 MiB.</p>
             </div>
             <div className="sm:col-span-2">
               <Button type="submit" disabled={busy !== null}>

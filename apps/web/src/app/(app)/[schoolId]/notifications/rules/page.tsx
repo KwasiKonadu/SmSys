@@ -11,7 +11,7 @@ export const metadata = { title: "Notification rules · School Management" };
 
 export default function RulesPage(props: PageProps<"/[schoolId]/notifications/rules">) {
   return (
-    <main className="mx-auto w-full max-w-3xl flex-1 p-8">
+    <main className="page">
       <Suspense fallback={<p className="text-sm">Loading…</p>}><Content params={props.params} /></Suspense>
     </main>
   );
@@ -30,7 +30,7 @@ async function Content({ params }: { params: Promise<{ schoolId: string }> }) {
 
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-2xl font-semibold">Events and recipients</h1>
+      <h1 className="page-title">Events and recipients</h1>
       {can.has("school.notifications.config.manage") && <GroupsEditor schoolId={schoolId} targets={targets.data} />}
       <RulesEditor schoolId={schoolId} catalogue={catalogue.data} targets={targets.data} canManage={can.has("school.notifications.rules.manage")} />
     </div>

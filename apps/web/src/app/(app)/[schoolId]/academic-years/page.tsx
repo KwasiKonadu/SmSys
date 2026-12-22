@@ -10,7 +10,7 @@ export const metadata = { title: "Academic years · School Management" };
 
 export default function YearsPage(props: PageProps<"/[schoolId]/academic-years">) {
   return (
-    <main className="mx-auto w-full max-w-3xl flex-1 p-8">
+    <main className="page">
       <Suspense fallback={<p className="text-sm">Loading…</p>}>
         <Content params={props.params} />
       </Suspense>
@@ -28,8 +28,8 @@ async function Content({ params }: { params: Promise<{ schoolId: string }> }) {
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <h1 className="text-2xl font-semibold">Academic years</h1>
-        <p className="mt-1 text-sm text-foreground/70">
+        <h1 className="page-title">Academic years</h1>
+        <p className="mt-1 text-sm text-muted-foreground">
           Years move from draft to upcoming to active, then complete and are archived. Completed years stay as history.
         </p>
       </div>

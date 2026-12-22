@@ -82,7 +82,7 @@ export class Fixtures {
   }
 
   async user(
-    options: { email?: string; status?: UserStatus; password?: string; fullName?: string; verified?: boolean } = {},
+    options: { email?: string; status?: UserStatus; password?: string; fullName?: string; verified?: boolean; schoolId?: string } = {},
   ) {
     const passwordHash = options.password
       ? await new PasswordService().hash(options.password)
@@ -92,13 +92,16 @@ export class Fixtures {
         fullName: options.fullName ?? 'Test User',
         email: options.email ?? `${this.next('user')}@example.test`,
         status: options.status,
+        schoolId: options.schoolId,
         passwordHash,
         emailVerifiedAt: options.verified === false ? null : new Date(),
       },
     });
   }
 
-  membership(userId: string, schoolId: string, status: MembershipStatus = 'ACTIVE') {
+  /** Makes the account that school's (an account has one school) and gives it a membership there. */
+  async membership(userId: string, schoolId: string, status: MembershipStatus = 'ACTIVE') {
+    await this.prisma.user.updateMany({ where: { id: userId, schoolId: null }, data: { schoolId } });
     return this.prisma.schoolMembership.create({ data: { userId, schoolId, status } });
   }
 
@@ -155,10 +158,12 @@ export async function login(
   email: string,
   password = PASSWORD,
 ): Promise<Session> {
+  // At their school's sign-in page if they have a school, as they would in the web app.
+  const account = await app.get(PrismaService).user.findFirst({ where: { email }, select: { school: { select: { slug: true } } } });
   const response = await request(app.getHttpServer())
     .post('/auth/login')
     .set('Origin', ORIGIN)
-    .send({ email, password })
+    .send({ email, password, school: account?.school?.slug })
     .expect(200);
 
   const cookie = cookiesOf(response)[0];

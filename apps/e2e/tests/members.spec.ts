@@ -41,7 +41,7 @@ test('invites a bursar, who creates an account and sees only their own job', asy
   await field(invitee, 'Confirm password').fill(PASSWORD);
   await invitee.getByRole('button', { name: 'Create my account and join the school' }).click();
   // Signed in by setting the password.
-  await expect(invitee.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  await expect(invitee.getByRole('button', { name: 'Account menu' })).toBeVisible();
   // Joining does not prove the address: the school is listed but closed until the emailed link is followed.
   await expect(invitee.getByText('Opens once your email is verified')).toBeVisible();
   expect((await invitee.request.get(`/api${base}/overview`)).status()).toBe(403);

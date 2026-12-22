@@ -8,6 +8,7 @@ import type { Outcome } from './student-schemas.js';
 import { nameOf, StudentSupport } from './student-support.js';
 import { announce } from '../notifications/announce.js';
 import { schoolDate } from '../school-config/business-date.js';
+import { applyFees, MOVED_CLASS, releaseFees } from '../fees/auto-fees.js';
 
 const frozen = (status: string) => (FROZEN_YEAR_STATUSES as readonly string[]).includes(status);
 
@@ -93,6 +94,7 @@ export class EnrollmentsService {
         fromUnitId: link.fromUnitId ?? null, toUnitId: place.unitId, batchId: link.batchId ?? null, note: link.note ?? null, performedByUserId: actorUserId,
       },
     });
+    await applyFees(tx, this.s.config, schoolId, actorUserId, { enrollmentId: row.id });
     return row;
   }
 
@@ -178,7 +180,53 @@ export class EnrollmentsService {
     };
   }
 
+  /** What the student takes, enrolment by enrolment: the class's compulsory subjects and the electives chosen. */
+  async subjects(schoolId: string, studentId: string) {
+    if (!(await this.s.prisma.student.findFirst({ where: { id: studentId, schoolId }, select: { id: true } }))) throw notFound('Student');
+    const enrollments = await this.s.prisma.enrollment.findMany({
+      where: { schoolId, studentId },
+      select: { id: true, status: true, year: { select: { id: true, name: true, status: true, periods: { select: { id: true, name: true }, orderBy: { startDate: 'asc' } } } }, unit: { select: { id: true, name: true } }, electives: { select: { subjectId: true } } },
+      orderBy: [{ enrolledOn: 'desc' }, { id: 'desc' }],
+    });
+    const offerings = await this.s.prisma.subjectOffering.findMany({
+      where: { schoolId, unitId: { in: enrollments.map((e) => e.unit.id) }, subject: { status: 'ACTIVE' } },
+      select: { unitId: true, requirement: true, subject: { select: { id: true, name: true, code: true, category: { select: { name: true } } } } },
+      orderBy: { subject: { name: 'asc' } },
+    });
+    return {
+      enrollments: enrollments.map((e) => {
+        const chosen = new Set(e.electives.map((c) => c.subjectId));
+        return {
+          id: e.id, status: e.status, academicYear: { id: e.year.id, name: e.year.name, status: e.year.status }, periods: e.year.periods, unit: e.unit,
+          subjects: offerings.filter((o) => o.unitId === e.unit.id).map((o) => ({
+            id: o.subject.id, name: o.subject.name, code: o.subject.code, category: o.subject.category?.name ?? null,
+            requirement: o.requirement, taken: o.requirement === 'COMPULSORY' || chosen.has(o.subject.id),
+          })),
+        };
+      }),
+    };
+  }
+
   // --- Writing ---
+
+  /** Sets the electives of one enrolment to exactly those given. */
+  async chooseElectives(schoolId: string, actorUserId: string, id: string, input: { subjectIds: string[] }) {
+    const studentId = await this.s.write(schoolId, async (tx) => {
+      const e = await tx.enrollment.findFirst({ where: { id, schoolId }, include: { year: true, unit: true, student: { include: { person: true } } } });
+      if (!e) throw notFound('Enrolment');
+      if (frozen(e.year.status)) throw conflict('ACADEMIC_YEAR_LOCKED', `${e.year.name} is ${e.year.status.toLowerCase()}; its subjects cannot be changed`);
+      const ids = [...new Set(input.subjectIds)];
+      const offered = await tx.subjectOffering.count({ where: { schoolId, unitId: e.unitId, requirement: 'ELECTIVE', subjectId: { in: ids } } });
+      if (offered !== ids.length) throw invalid('subjectIds', `Choose electives offered in ${e.unit.name}`);
+      await tx.enrollmentElective.deleteMany({ where: { schoolId, enrollmentId: id } });
+      await tx.enrollmentElective.createMany({ data: ids.map((subjectId) => ({ schoolId, enrollmentId: id, subjectId })) });
+      await this.s.record(tx, 'STUDENT_ENROLLMENT_CHANGED', schoolId, actorUserId, {
+        action: 'electives_changed', enrollmentId: id, studentId: e.studentId, name: nameOf(e.student.person), academicYear: e.year.name, count: ids.length,
+      });
+      return e.studentId;
+    });
+    return this.subjects(schoolId, studentId);
+  }
 
   async enroll(schoolId: string, actorUserId: string, studentId: string, input: { academicYearId: string; unitId: string; enrolledOn?: string; rollNumber?: string | null; placementNote?: string | null }) {
     const id = await this.s
@@ -231,6 +279,13 @@ export class EnrollmentsService {
       }
       if (fields.length === 0) return;
       await tx.enrollment.update({ where: { id }, data });
+      // The fee follows the class, unless money has been paid towards the old one.
+      if (moved) {
+        const covering = await tx.feeConfigurationUnit.findMany({ where: { schoolId, unitId: input.unitId, academicYearId: before.academicYearId }, select: { feeConfigurationId: true } });
+        // A charge tied to no configured fee (an imported one) is left alone.
+        await releaseFees(tx, this.s.config, schoolId, actorUserId, { enrollmentId: id, feeConfigurationId: { not: null, notIn: covering.map((c) => c.feeConfigurationId) } }, MOVED_CLASS);
+        await applyFees(tx, this.s.config, schoolId, actorUserId, { enrollmentId: id });
+      }
       await this.s.record(tx, 'STUDENT_ENROLLMENT_CHANGED', schoolId, actorUserId, {
         action: moved ? 'placement_changed' : 'updated', enrollmentId: id, studentId: before.studentId, name: nameOf(before.student.person),
         academicYear: before.year.name, fields, ...(moved && { from: before.unit.name, to: moved }),

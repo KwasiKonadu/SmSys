@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { type Actor, alertOf, approvedSchool, csrf, field, newActor, open, PDF, PNG, signUp, tag } from './support';
+import { type Actor, alertOf, approvedSchool, csrf, field, newActor, open, openTab, PDF, PNG, signUp, tag } from './support';
 
 /**
  * A school administrator running the student side of a school: registering and
@@ -69,7 +69,19 @@ test.describe('student records', () => {
     const { page } = owner;
     await open(page, base);
     const nav = page.getByRole('navigation', { name: 'School' });
-    for (const name of ['Students', 'Progression', 'Student reports']) await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
+    for (const name of ['Students', 'Examinations', 'Reports']) await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
+    await nav.getByRole('link', { name: 'Examinations', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Examination sections' }).getByRole('link', { name: 'Progression' }).click();
+    await expect(page).toHaveURL(/\/progression$/);
+    await expect(nav.getByRole('link', { name: 'Examinations', exact: true })).toHaveAttribute('aria-current', 'page');
+    await nav.getByRole('link', { name: 'Reports', exact: true }).click();
+    const reports = page.getByRole('navigation', { name: 'Report sections' });
+    for (const name of ['All reports', 'Staff', 'Students', 'Fees', 'Attendance', 'Examinations']) await expect(reports.getByRole('link', { name })).toBeVisible();
+    await reports.getByRole('link', { name: 'Fees' }).click();
+    await expect(page).toHaveURL(/\/fees\/reports$/);
+    // A fee report is read under Reporting, not Fees.
+    await expect(nav.getByRole('link', { name: 'Reports', exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(nav.getByRole('link', { name: 'Fees', exact: true })).not.toHaveAttribute('aria-current', 'page');
     await nav.getByRole('link', { name: 'Students', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Students', exact: true })).toBeVisible();
     await expect(page.getByText('No students yet.')).toBeVisible();
@@ -84,21 +96,25 @@ test.describe('student records', () => {
 
     await field(page, 'First name').fill('Ama');
     await field(page, 'Last name').fill('Owusu');
-    await page.getByRole('button', { name: 'Save student' }).click();
+    await page.getByRole('button', { name: 'Save as draft' }).click();
     await expect(page.getByRole('heading', { name: 'Ama Owusu' })).toBeVisible();
     await expect(page.getByText('Draft', { exact: true }).first()).toBeVisible();
     await expect(page.getByText(/This is a draft/)).toBeVisible();
     await page.waitForLoadState('networkidle');
 
-    await field(page, 'Admission number').fill('ADM-001');
+    await page.getByRole('button', { name: 'Edit details' }).click();
     await field(page, 'Date of birth').fill('2016-03-02');
     await field(page, 'Gender').selectOption('FEMALE');
     await field(page, 'Previous school').fill('Sunrise Primary');
     await Promise.all([page.waitForResponse((r) => r.request().method() === 'PATCH' && r.ok()), page.getByRole('button', { name: 'Save changes' }).click()]);
     await page.reload();
     await page.waitForLoadState('networkidle');
-    await expect(field(page, 'Admission number')).toHaveValue('ADM-001');
+    await page.getByRole('button', { name: 'Edit details' }).click();
+    await expect(field(page, 'Admission number')).toHaveValue(/^\d{4}-0001$/);
+    await expect(field(page, 'Admission number')).not.toBeEditable();
     await expect(field(page, 'Previous school')).toHaveValue('Sunrise Primary');
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+    await openTab(page, 'Overview');
 
     await field(page, 'Change status to').selectOption('ACTIVE');
     await Promise.all([page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/status') && r.ok()), page.getByRole('button', { name: 'Change status' }).click()]);
@@ -106,7 +122,7 @@ test.describe('student records', () => {
     await expect(page.getByText(/This is a draft/)).toHaveCount(0);
   });
 
-  test('shows a message beside the field for bad input, and refuses a duplicate admission number', async () => {
+  test('shows a message beside the field for bad input, and numbers each student itself', async () => {
     const { page } = owner;
     await open(page, `${base}/students/new`);
     await field(page, 'First name').fill('Kofi');
@@ -115,10 +131,6 @@ test.describe('student records', () => {
     await page.getByRole('button', { name: 'Save student' }).click();
     await expect(page.getByText('Enter a valid email address')).toBeVisible();
     await field(page, 'Email').fill('kofi@family.test');
-    await field(page, 'Admission number').fill('adm 001');
-    await page.getByRole('button', { name: 'Save student' }).click();
-    await expect(alertOf(page).filter({ hasText: 'already used by Ama Owusu' })).toBeVisible();
-    await field(page, 'Admission number').fill('ADM-002');
     await page.getByRole('button', { name: 'Save student' }).click();
     await expect(page.getByRole('heading', { name: 'Kofi Boateng' })).toBeVisible();
     await expect(page.getByText('Active', { exact: true }).first()).toBeVisible();
@@ -133,8 +145,8 @@ test.describe('student records', () => {
     await expect(page.getByText(/Showing 26–26 of 26/)).toBeVisible();
 
     await open(page, `${base}/students`);
-    await page.getByRole('searchbox').or(page.getByLabel('Search')).first().fill('ADM-002');
-    await page.getByRole('button', { name: 'Apply filters' }).click();
+    await page.getByRole('searchbox').or(page.getByLabel('Search')).first().fill('-0002');
+    await page.getByLabel('Search').press('Enter');
     await expect(studentRow(page, 'Kofi Boateng')).toBeVisible();
     await expect(studentRow(page, 'Ama Owusu')).toHaveCount(0);
 
@@ -153,6 +165,8 @@ test.describe('guardians, photograph and documents', () => {
     const { page } = owner;
     await makeStudent('Esi', 'Owusu', { admissionNumber: 'ADM-003' });
     await openProfile(page, 'Ama Owusu');
+    await openTab(page, 'Guardians');
+    await page.getByRole('button', { name: 'Add guardian' }).click();
     const form = page.getByRole('form', { name: 'Add a guardian' });
     await form.getByLabel('Guardian first name').fill('Efua');
     await form.getByLabel('Guardian last name').fill('Owusu');
@@ -161,7 +175,7 @@ test.describe('guardians, photograph and documents', () => {
     await form.getByLabel('Primary contact').check();
     await form.getByLabel('Financial responsibility').check();
     await Promise.all([page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/guardians') && r.ok()), form.getByRole('button', { name: 'Add guardian' }).click()]);
-    const list = page.getByRole('list', { name: 'Guardians' }).filter({ visible: true });
+    const list = page.getByRole('table', { name: 'Guardians' }).filter({ visible: true });
     await expect(list).toContainText('Efua Owusu');
     await expect(list).toContainText('Mother');
     const mine = list.getByRole('group', { name: 'Responsibilities of Efua Owusu' });
@@ -171,6 +185,8 @@ test.describe('guardians, photograph and documents', () => {
 
     // The same person is found and linked to a sibling instead of being entered again.
     await openProfile(page, 'Esi Owusu');
+    await openTab(page, 'Guardians');
+    await page.getByRole('button', { name: 'Add guardian' }).click();
     const sibling = page.getByRole('form', { name: 'Add a guardian' });
     await sibling.getByLabel('Search people').fill('efua');
     await sibling.getByRole('button', { name: 'Search' }).click();
@@ -178,7 +194,7 @@ test.describe('guardians, photograph and documents', () => {
     await expect(sibling.getByText('Linking')).toBeVisible();
     await sibling.getByLabel('May collect the student').check();
     await Promise.all([page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/guardians') && r.ok()), sibling.getByRole('button', { name: 'Add guardian' }).click()]);
-    const siblings = page.getByRole('list', { name: 'Guardians' }).filter({ visible: true });
+    const siblings = page.getByRole('table', { name: 'Guardians' }).filter({ visible: true });
     await expect(siblings).toContainText('Efua Owusu');
     const theirs = siblings.getByRole('group', { name: 'Responsibilities of Efua Owusu' });
     await expect(theirs.getByLabel('May collect the student')).toBeChecked();
@@ -194,7 +210,8 @@ test.describe('guardians, photograph and documents', () => {
   test('changes a responsibility, and ends a relationship but keeps it on record', async () => {
     const { page } = owner;
     await openProfile(page, 'Esi Owusu');
-    const list = page.getByRole('list', { name: 'Guardians' }).filter({ visible: true });
+    await openTab(page, 'Guardians');
+    const list = page.getByRole('table', { name: 'Guardians' }).filter({ visible: true });
     await Promise.all([
       page.waitForResponse((r) => r.request().method() === 'PATCH' && r.ok()),
       list.getByRole('group', { name: 'Responsibilities of Efua Owusu' }).getByLabel('Emergency contact').click(),
@@ -209,8 +226,12 @@ test.describe('guardians, photograph and documents', () => {
   test('uploads a photograph and documents with expiry dates, downloads them, and removes them softly', async () => {
     const { page } = owner;
     await openProfile(page, 'Ama Owusu');
+    await page.getByRole('button', { name: 'Edit details' }).click();
     await Promise.all([page.waitForResponse((r) => r.request().method() === 'PUT' && r.ok()), page.locator('#photo-file').setInputFiles({ name: 'ama.png', mimeType: 'image/png', buffer: PNG })]);
     await expect(page.getByRole('img', { name: 'Photograph of Ama Owusu' })).toBeVisible();
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+    await openTab(page, 'Documents');
+    await page.getByRole('button', { name: 'Add document' }).click();
 
     await field(page, 'Document title').fill('Birth certificate');
     await field(page, 'Issued on').fill('2016-04-01');
@@ -225,10 +246,12 @@ test.describe('guardians, photograph and documents', () => {
     expect(file.status()).toBe(200);
     expect(Buffer.from(await file.body()).equals(PDF)).toBe(true);
 
+    await page.getByRole('button', { name: 'Add document' }).click();
     await field(page, 'Document title').fill('Bad file');
     await page.locator('#document-file').setInputFiles({ name: 'bad.pdf', mimeType: 'application/pdf', buffer: Buffer.from('not a pdf') });
     await page.getByRole('button', { name: 'Upload document' }).click();
     await expect(alertOf(page).first()).toBeVisible();
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
 
     await Promise.all([page.waitForResponse((r) => r.request().method() === 'DELETE' && r.ok()), page.getByRole('button', { name: 'Remove Birth certificate' }).click()]);
     await expect(page.getByText('No documents.')).toBeVisible();
@@ -239,6 +262,7 @@ test.describe('enrolment', () => {
   test('enrols a student in a year and class, changes the class, and keeps both on record', async () => {
     const { page } = owner;
     await openProfile(page, 'Ama Owusu');
+    await openTab(page, 'Enrolment');
     const form = page.getByRole('form', { name: 'Enrol in an academic year' });
     await form.getByLabel('Academic year').selectOption({ label: '2026/2027' });
     await form.getByLabel('Class').selectOption({ label: 'Grade 1' });
@@ -321,6 +345,7 @@ test.describe('progression', () => {
     await openProfile(page, 'Adwoa Cobbinah');
     await expect(page.getByText('Transferred', { exact: true }).first()).toBeVisible();
     await openProfile(page, 'Yaa Addo');
+    await openTab(page, 'Enrolment');
     const history = page.getByRole('list', { name: 'Enrolments' }).filter({ visible: true });
     await expect(history).toContainText('2027/2028');
     await expect(history).toContainText('Promoted');
@@ -344,6 +369,7 @@ test.describe('leaving, reports and access', () => {
   test('archives a student with no enrolment and restores them', async () => {
     const { page } = owner;
     await openProfile(page, 'Kofi Boateng');
+    await openTab(page, 'Overview');
     await field(page, 'Change status to').selectOption('ARCHIVED');
     await Promise.all([page.waitForResponse((r) => r.url().endsWith('/status') && r.ok()), page.getByRole('button', { name: 'Change status' }).click()]);
     await expect(page.getByText('Archived', { exact: true }).first()).toBeVisible();
@@ -353,6 +379,7 @@ test.describe('leaving, reports and access', () => {
     await expect(studentRow(page, 'Kofi Boateng')).toBeVisible();
     await studentRow(page, 'Kofi Boateng').getByRole('link').click();
     await page.waitForLoadState('networkidle');
+    await openTab(page, 'Overview');
     await field(page, 'Restore as').selectOption('ACTIVE');
     await Promise.all([page.waitForResponse((r) => r.url().endsWith('/status') && r.ok()), page.getByRole('button', { name: 'Change status' }).click()]);
     await expect(page.getByText('Active', { exact: true }).first()).toBeVisible();
@@ -361,6 +388,7 @@ test.describe('leaving, reports and access', () => {
   test('refuses to withdraw an enrolled student until the enrolment is ended with the change', async () => {
     const { page } = owner;
     await openProfile(page, 'Ama Owusu');
+    await openTab(page, 'Overview');
     await field(page, 'Change status to').selectOption('WITHDRAWN');
     await page.getByRole('button', { name: 'Change status' }).click();
     await expect(alertOf(page).filter({ hasText: 'running enrolment' })).toBeVisible();
@@ -406,5 +434,30 @@ test.describe('leaving, reports and access', () => {
     const { page } = platform;
     await open(page, `${base}/students`);
     await expect(page.getByText(/could not be found|404/i).first()).toBeVisible();
+  });
+});
+
+test.describe('subjects', () => {
+  test('shows what a student takes, and records their electives', async () => {
+    const { page } = owner;
+    for (const [name, requirement] of [['Mathematics', 'COMPULSORY'], ['French', 'ELECTIVE']]) {
+      const subject = await api('/subjects', { name });
+      await api(`/subjects/${subject.id}/offerings`, { unitIds: [grades.g1], requirement });
+    }
+    const student = await makeStudent('Yaa', 'Electives', { status: 'ACTIVE' });
+    await api(`/students/${student.id}/enrollments`, { academicYearId: years.current, unitId: grades.g1 });
+    await openProfile(page, 'Yaa Electives');
+    await openTab(page, 'Subjects');
+
+    const table = page.getByRole('table', { name: 'Subjects in 2026/2027' }).filter({ visible: true });
+    await expect(table).toContainText('Mathematics');
+    await expect(table).not.toContainText('French');
+    await page.getByRole('button', { name: 'Choose electives' }).click();
+    await page.getByRole('dialog').getByRole('checkbox', { name: 'French' }).check();
+    await page.getByRole('dialog').getByRole('button', { name: 'Save electives' }).click();
+    await expect(table).toContainText('French');
+    await page.reload();
+    await openTab(page, 'Subjects');
+    await expect(table).toContainText('French');
   });
 });

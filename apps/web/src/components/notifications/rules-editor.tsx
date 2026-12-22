@@ -45,7 +45,7 @@ function RuleCard({ schoolId, event, channels, targets, canManage }: { schoolId:
             {channels.map((c) => (
               <label key={c.channel} className="flex items-center gap-2">
                 <input type="checkbox" checked={rule.channels.includes(c.channel)} onChange={(e) => change({ channels: e.target.checked ? [...rule.channels, c.channel] : rule.channels.filter((x) => x !== c.channel) })} />
-                {CHANNEL_LABELS[c.channel]}{!c.available && <span className="text-foreground/60">(not set up)</span>}
+                {CHANNEL_LABELS[c.channel]}{!c.available && <span className="text-muted-foreground">(not set up)</span>}
               </label>
             ))}
           </fieldset>
@@ -81,7 +81,7 @@ function RuleCard({ schoolId, event, channels, targets, canManage }: { schoolId:
 
 export function MemberPicker({ members, selected, onChange }: { members: Targets["members"]; selected: string[]; onChange: (ids: string[]) => void }) {
   return (
-    <div className="max-h-40 overflow-y-auto rounded-md border border-foreground/15 p-2">
+    <div className="max-h-40 overflow-y-auto panel p-2">
       {members.map((m) => (
         <label key={m.userId} className="flex items-center gap-2">
           <input type="checkbox" checked={selected.includes(m.userId)} onChange={(e) => onChange(e.target.checked ? [...selected, m.userId] : selected.filter((x) => x !== m.userId))} />

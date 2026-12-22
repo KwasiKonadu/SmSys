@@ -150,6 +150,7 @@ export interface PlatformRegistration extends Registration {
     | {
         id: string;
         name: string;
+        slug: string;
         status: SchoolStatus;
         statusReason: string | null;
         statusChangedAt: string;
@@ -696,7 +697,7 @@ export interface FeeConfiguration {
   id: string; name: string; description: string | null; amount: string; currency: string; status: "ACTIVE" | "INACTIVE";
   academicYear: { id: string; name: string; status: string };
   units: { id: string; name: string; kind: string | null; sortOrder: number }[];
-  assignmentCount: number; locked: boolean; createdAt: string; updatedAt: string;
+  assignmentCount: number; createdAt: string; updatedAt: string;
 }
 
 export interface PaymentMethod { id: string; name: string; status: "ACTIVE" | "INACTIVE"; sortOrder: number }
@@ -739,15 +740,6 @@ export interface FeeReceipt {
   student: { name: string; admissionNumber: string | null }; academicYear: string; class: string; feeDescription: string; amount: string; currency: string;
   method: string; paidOn: string; reference: string | null; payerName: string | null; balanceAfter: string; issuedBy: string; issuedAt: string;
   status: "VALID" | "REVERSED"; reversal: { reason: string; reversedBy: string; reversedAt: string } | null;
-}
-
-export interface FeeBulkPreview {
-  academicYear: { id: string; name: string; status: string };
-  items: { enrollmentId: string; enrollmentStatus: string; student: { id: string; name: string; admissionNumber: string | null }; unit: { id: string; name: string };
-    assigned: { id: string; description: string; amount: string; currency: string } | null; proposed: { configurationId: string; name: string; amount: string; currency: string } | null;
-    eligible: boolean; reason: string | null }[];
-  truncated: boolean;
-  summary: { eligible: number; alreadyAssigned: number; withoutFee: number; totals: { currency: string; amount: string }[] };
 }
 
 export interface FeeGroupTotals { key: string; label: string; currency: string; fees: number; assigned: string; collected: string; reversed: string; outstanding: string; unpaid: number; partiallyPaid: number; fullyPaid: number }
@@ -823,8 +815,8 @@ export interface ExamView {
 }
 export interface GradeBandView { label: string; description: string | null; minScore: string; maxScore: string; gradePoints: string | null; remark: string | null }
 export interface GradingVersionView { id: string; version: number; note: string | null; createdAt: string; bands: GradeBandView[] }
-export interface GradingSystemView { id: string; name: string; description: string | null; active: boolean; examinationCount: number; current: GradingVersionView | null; versions: GradingVersionView[] }
-export interface AssessmentCategoryView { id: string; name: string; description: string | null; active: boolean }
+export interface ExamTypeView { id: string; name: string; absentPolicy: AbsentPolicy; components: { name: string; maxScore: string; weight: string }[] }
+export interface GradingSystemView { id: string; name: string; description: string | null; active: boolean; standard: boolean; examinationCount: number; current: GradingVersionView | null; versions: GradingVersionView[] }
 
 export interface ExamSheetItem {
   unit: Named; subject: Named; students: number; components: number; expected: number; recorded: number; scored: number; absent: number; exempt: number;
@@ -833,6 +825,8 @@ export interface ExamSheetItem {
 export interface ScoreCell { state: ScoreState; score: string | null }
 export interface ScoreSheetView {
   examination: { id: string; name: string; status: ExamStatus; absentPolicy: AbsentPolicy }; unit: Named; subject: Named; editable: boolean;
+  /** The subject's teacher works the sheet (enter, calculate, send for review); the class teacher oversees it (approve, finalize, send back, correct). */
+  roles: { work: boolean; oversee: boolean };
   components: { id: string; name: string; maxScore: string; weight: string }[];
   students: { enrollmentId: string; studentId: string; name: string; admissionNumber: string | null; rollNumber: string | null; scores: Record<string, ScoreCell | null>; result: { id: string; status: ResultStatus; stale: boolean; total: string | null; grade: string | null; reasons: string[] } | null }[];
 }
@@ -849,6 +843,8 @@ export interface ExamHistoryItem {
   corrections: { component: string; previous: string | null; next: string | null; previousTotal: string | null; previousGrade: string | null; newTotal: string | null; newGrade: string | null; reason: string; correctedBy: string | null; correctedAt: string }[];
 }
 export interface ExamOverall {
+  /** Place in the class among those with a recorded overall result; null until this one is final. */
+  position: { rank: number; of: number } | null;
   examinationId: string; examination: string; academicYear: string; unit: string; subjects: number; complete: boolean; missingSubjects: number; total: string | null; grade: string | null;
   gradeDescription: string | null; gradePoints: string | null; remark: string | null; gradingVersion: number | null; correctionCount: number; status: ResultStatus;
   /** RECORDED: kept at finalization. SUBJECT_RESULTS: finalized earlier, read with the one version its subject results used. UNKNOWN: finalized earlier, no single version, so no grade. CURRENT: not final, read with the latest version. */
@@ -889,4 +885,15 @@ export interface PublicSchool {
   shortName: string | null;
   primaryColor: string | null;
   logoVersion: string | null;
+}
+
+export interface StudentSubjects {
+  enrollments: {
+    id: string;
+    status: EnrollmentStatus;
+    academicYear: { id: string; name: string; status: AcademicYearStatus };
+    unit: { id: string; name: string };
+    periods: { id: string; name: string }[];
+    subjects: { id: string; name: string; code: string | null; category: string | null; requirement: "COMPULSORY" | "ELECTIVE"; taken: boolean }[];
+  }[];
 }

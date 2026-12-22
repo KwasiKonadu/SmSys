@@ -1,7 +1,8 @@
+import { ToolbarControls } from "@/components/shell/toolbar";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { ContactsEditor } from "@/components/notifications/contacts-editor";
-import { Pager } from "@/components/notifications/pager";
+import { Pager } from "@/components/ui/pager";
 import type { Contact } from "@/components/notifications/types";
 import { Button } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/fields";
@@ -14,7 +15,7 @@ export const metadata = { title: "Contact preferences · School Management" };
 
 export default function ContactsPage(props: PageProps<"/[schoolId]/notifications/contacts">) {
   return (
-    <main className="mx-auto w-full max-w-3xl flex-1 p-8">
+    <main className="page">
       <Suspense fallback={<p className="text-sm">Loading…</p>}><Content params={props.params} search={props.searchParams} /></Suspense>
     </main>
   );
@@ -36,16 +37,17 @@ async function Content({ params, search }: { params: Promise<{ schoolId: string 
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <h1 className="text-2xl font-semibold">Contact preferences</h1>
-        <p className="mt-1 text-sm text-foreground/70">Email and SMS choices of guardians, students and staff without accounts. An opt-out applies whatever your notification rules say.</p>
+        <h1 className="page-title">Contact preferences</h1>
+        <p className="mt-1 text-sm text-muted-foreground">Email and SMS choices of guardians, students and staff without accounts. An opt-out applies whatever your notification rules say.</p>
       </div>
-      <form method="get" action={base} aria-label="Find contacts" className="grid items-end gap-3 sm:grid-cols-3">
-        <TextField id="search" name="search" label="Name" defaultValue={query.get("search") ?? ""} />
+      <form method="get" action={base} aria-label="Find contacts" className="data-toolbar">
+        <TextField id="search" name="search" label="Name" placeholder="Search by name" defaultValue={query.get("search") ?? ""} />
         <SelectField id="kind" name="kind" label="Who" options={{ PERSON: "Guardians and students", STAFF: "Staff without accounts" }} defaultValue={query.get("kind")!} />
         <div><Button type="submit" variant="secondary">Search</Button></div>
-      </form>
-      {data.items.length === 0 ? <p className="text-sm text-foreground/70">No contacts match.</p> : <ContactsEditor key={`${query}&${page}`} schoolId={schoolId} contacts={data.items} />}
-      <Pager page={data.page} pageSize={data.pageSize} total={data.total} href={(p) => `${base}?${query}&page=${p}`} />
+      <ToolbarControls />
+</form>
+      {data.items.length === 0 ? <p className="text-sm text-muted-foreground">No contacts match.</p> : <ContactsEditor key={`${query}&${page}`} schoolId={schoolId} contacts={data.items} />}
+      {data.total > data.pageSize && <Pager page={data.page} pageSize={data.pageSize} total={data.total} href={(p) => `${base}?${query}&page=${p}`} />}
     </div>
   );
 }

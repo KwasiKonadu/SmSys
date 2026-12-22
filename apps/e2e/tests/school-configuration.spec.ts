@@ -45,7 +45,7 @@ const item = (page: import('@playwright/test').Page, label: string) => checklist
 test.describe('setup checklist', () => {
   test('starts with what is required, what is recommended, and what the platform handles', async () => {
     const { page } = owner;
-    await open(page, base);
+    await open(page, `${base}?setup`);
     await expect(page.getByText('2 of 6 required steps done.')).toBeVisible();
     await expect(item(page, 'The primary administrator has taken up the school')).toContainText('Done');
     await expect(item(page, 'School profile confirmed')).toContainText('To do');
@@ -59,14 +59,26 @@ test.describe('setup checklist', () => {
   test('has a section for each area, all inside the school, from the home page', async () => {
     const { page } = owner;
     await open(page, '/');
-    await page.getByRole('link', { name: schoolName }).click();
+    await expect(page.getByText(schoolName).filter({ visible: true }).first()).toBeVisible();
     const nav = page.getByRole('navigation', { name: 'School' });
-    for (const name of ['Setup', 'Settings', 'Academic years', 'Structure', 'Subjects', 'History']) {
-      await expect(nav.getByRole('link', { name })).toBeVisible();
+    await expect(nav.getByRole('link', { name: 'Management' })).toBeVisible();
+    const menu = page.getByRole('button', { name: 'Account menu' });
+    await menu.click();
+    for (const name of ['Setup', 'Settings', 'My account']) await expect(page.getByRole('link', { name, exact: true })).toBeVisible();
+    await menu.click();
+    await nav.getByRole('link', { name: 'Management' }).click();
+    const tabs = page.getByRole('navigation', { name: 'Management sections' });
+    for (const name of ['Academic years', 'Structure', 'Subjects', 'Departments', 'People & access', 'History']) {
+      await expect(tabs.getByRole('link', { name })).toBeVisible();
     }
-    await nav.getByRole('link', { name: 'Settings' }).click();
+    await tabs.getByRole('link', { name: 'Subjects' }).click();
+    await expect(tabs.getByRole('link', { name: 'Subjects' })).toHaveAttribute('aria-current', 'page');
+    await expect(nav.getByRole('link', { name: 'Management' })).toHaveAttribute('aria-current', 'page');
+    await menu.click();
+    await page.getByRole('link', { name: 'Settings', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'School settings' })).toBeVisible();
-    await expect(nav.getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page');
+    await menu.click();
+    await expect(page.getByRole('link', { name: 'Settings', exact: true })).toHaveAttribute('aria-current', 'page');
   });
 });
 
@@ -109,7 +121,7 @@ test.describe('school settings', () => {
 
     // The school's header now shows the short name and accent.
     await expect(page.getByText('Bright Academy', { exact: true }).first()).toBeVisible();
-    await open(page, base);
+    await open(page, `${base}?setup`);
     await expect(item(page, 'School profile confirmed')).toContainText('Done');
   });
 
@@ -120,7 +132,7 @@ test.describe('school settings', () => {
     await page.getByRole('button', { name: 'Save settings' }).click();
     await expect(page.getByText('Needed before setup can be finished:')).toBeVisible();
     await expect(page.getByRole('listitem').filter({ hasText: /^Town$/ })).toBeVisible();
-    await open(page, base);
+    await open(page, `${base}?setup`);
     await expect(item(page, 'School profile confirmed')).toContainText('Still needed: town');
 
     await open(page, `${base}/settings`);
@@ -245,7 +257,7 @@ test.describe('academic years and periods', () => {
     await page.getByRole('button', { name: 'Activate' }).click();
     await expect(page.getByText('Active', { exact: true }).first()).toBeVisible();
     await expect(page.getByRole('button', { name: 'Activate' })).toHaveCount(0);
-    await open(page, base);
+    await open(page, `${base}?setup`);
     await expect(item(page, 'An academic year is active or upcoming')).toContainText('Done');
     await expect(item(page, 'Academic periods are set for the current year')).toContainText('Done');
   });
@@ -277,113 +289,168 @@ test.describe('academic structure', () => {
     await open(page, `${base}/structure`);
     await expect(page.getByText('No tiers yet.')).toBeVisible();
 
-    await field(page, 'Tier name').fill('Grade');
-    await page.getByRole('button', { name: 'Add tier' }).click();
-    await expect(page.getByRole('list', { name: 'Tiers' }).getByText('Grade', { exact: false })).toBeVisible();
-    await field(page, 'Tier name').fill('Class');
-    await field(page, 'Plural').fill('Classes');
-    await page.getByLabel('Set up afresh for each academic year').check();
-    await page.getByRole('button', { name: 'Add tier' }).click();
+    const addTier = async (name: string, plural = '', yearly = false) => {
+      await page.getByRole('button', { name: 'Add tier', exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: 'Add a tier' });
+      await dialog.getByLabel('Tier name').fill(name);
+      if (plural) await dialog.getByLabel('Plural').fill(plural);
+      await dialog.getByLabel('Repeat every year').setChecked(yearly);
+      await dialog.getByRole('button', { name: 'Save tier' }).click();
+      return dialog;
+    };
+    await addTier('Grade');
+    await expect(page.getByRole('table', { name: 'Tiers' }).getByRole('cell', { name: 'Grade', exact: true })).toBeVisible();
+    await addTier('Class', 'Classes', true);
     await expect(page.getByRole('heading', { name: 'Classes' })).toBeVisible();
 
-    await field(page, 'Tier name').fill('grade');
-    await page.getByRole('button', { name: 'Add tier' }).click();
-    await expect(alertOf(page).filter({ hasText: 'A tier called "grade" already exists' })).toBeVisible();
+    const dialog = await addTier('grade');
+    await expect(dialog.getByRole('alert').filter({ hasText: 'A tier called "grade" already exists' })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Close' }).click();
   });
 
-  test('adds grades and a class that sits under two of them', async () => {
+  test('adds grades and a class, each by its name alone', async () => {
     const { page } = owner;
     for (const name of ['Grade 1', 'Grade 2']) {
-      await field(page, 'Grade name').fill(name);
-      await page.getByRole('button', { name: 'Add grade' }).click();
-      await expect(page.getByRole('list', { name: 'Grades' }).getByText(name, { exact: true })).toBeVisible();
+      await page.getByRole('button', { name: 'Add grade', exact: true }).click();
+      await page.getByLabel('Grade name').fill(name);
+      await page.getByRole('button', { name: 'Save grade' }).click();
+      await expect(page.getByRole('table', { name: 'Grades' }).getByText(name, { exact: true })).toBeVisible();
     }
-    await field(page, 'Grade name').fill('Grade 1');
-    await page.getByRole('button', { name: 'Add grade' }).click();
-    await expect(alertOf(page).filter({ hasText: '"Grade 1" already exists' })).toBeVisible();
+    await page.getByRole('button', { name: 'Add grade', exact: true }).click();
+    await page.getByLabel('Grade name').fill('Grade 1');
+    await page.getByRole('button', { name: 'Save grade' }).click();
+    await expect(page.getByRole('dialog', { name: 'Add grade' }).getByRole('alert').filter({ hasText: '"Grade 1" already exists' })).toBeVisible();
+    await page.getByRole('dialog', { name: 'Add grade' }).getByRole('button', { name: 'Close' }).click();
 
-    await field(page, 'Class name').fill('1/2 Combined');
-    const form = page.getByRole('form', { name: 'New class' }).filter({ visible: true });
-    await form.getByLabel('Grade 1').check();
-    await form.getByLabel('Grade 2').check();
-    await form.getByRole('button', { name: 'Add class' }).click();
-    const classes = page.getByRole('list', { name: 'Classes' });
-    await expect(classes.getByText('Under Grade 1 and Grade 2')).toBeVisible();
+    await page.getByRole('button', { name: 'Add class', exact: true }).click();
+    const form = page.getByRole('form', { name: 'New Class' });
+    await form.getByLabel('Class name').fill('1/2 Combined');
+    await expect(form.getByLabel('Code')).toHaveCount(0);
+    await form.getByRole('button', { name: 'Save class' }).click();
+    await expect(page.getByRole('table', { name: 'Classes' }).getByRole('cell', { name: '1/2 Combined', exact: true })).toBeVisible();
   });
 
-  test('changes where a class sits, and archives rather than deletes what is in use', async () => {
+  test('renames a class, and archives or restores a grade', async () => {
     const { page } = owner;
     await page.getByRole('button', { name: 'Edit 1/2 Combined' }).click();
     const edit = page.getByRole('form', { name: 'Edit 1/2 Combined' });
-    await edit.getByLabel('Grade 2').uncheck();
-    await edit.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(page.getByRole('list', { name: 'Classes' }).getByText('Under Grade 1', { exact: true })).toBeVisible();
+    await edit.getByLabel('Class name').fill('Year 1 and 2');
+    await edit.getByRole('button', { name: 'Save class' }).click();
+    await expect(page.getByRole('table', { name: 'Classes' }).getByRole('cell', { name: 'Year 1 and 2', exact: true })).toBeVisible();
 
-    await page.getByRole('button', { name: 'Delete Grade 1' }).click();
-    await expect(page.getByText(/has 1 unit\(s\) under it/)).toBeVisible();
     await page.getByRole('button', { name: 'Archive Grade 1' }).click();
-    await expect(page.getByRole('list', { name: 'Grades' }).getByText('Archived', { exact: true })).toBeVisible();
+    await expect(page.getByRole('table', { name: 'Grades' }).getByText('Archived', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Restore Grade 1' }).click();
-    await expect(page.getByRole('list', { name: 'Grades' }).getByText('Archived', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('table', { name: 'Grades' }).getByText('Archived', { exact: true })).toHaveCount(0);
   });
 
-  test('refuses a tier order that would put a unit above its own parent', async () => {
+  test('a new tier repeats each year unless told otherwise, and that can change until it has classes', async () => {
     const { page } = owner;
+    await open(page, `${base}/structure`);
+    await page.getByRole('button', { name: 'Add tier', exact: true }).click();
+    const add = page.getByRole('dialog', { name: 'Add a tier' });
+    await expect(add.getByLabel('Repeat every year')).toBeChecked();
+    await add.getByLabel('Tier name').fill('Club');
+    await add.getByRole('button', { name: 'Save tier' }).click();
+    const row = page.getByRole('table', { name: 'Tiers' }).getByRole('row', { name: /^Club Clubs 0 Yes/ });
+    await expect(row).toBeVisible();
+
+    await page.getByRole('button', { name: 'Edit tier Club' }).click();
+    const edit = page.getByRole('dialog', { name: 'Edit tier Club' });
+    await edit.getByLabel('Repeat every year').uncheck();
+    await edit.getByRole('button', { name: 'Save tier' }).click();
+    await expect(page.getByRole('table', { name: 'Tiers' }).getByRole('row', { name: /^Club Clubs 0 No/ })).toBeVisible();
+
     await page.getByRole('button', { name: 'Edit tier Grade' }).click();
-    await field(page, 'Order').fill('5');
-    await page.getByRole('button', { name: 'Save tier' }).click();
-    await expect(alertOf(page).filter({ hasText: /would put .* above/ })).toBeVisible();
-    await page.getByRole('button', { name: 'Cancel' }).click();
+    await expect(page.getByRole('dialog', { name: 'Edit tier Grade' }).getByLabel('Repeat every year')).toBeDisabled();
+    await page.getByRole('dialog', { name: 'Edit tier Grade' }).getByRole('button', { name: 'Close' }).click();
+    await page.getByRole('button', { name: 'Delete tier Club' }).click();
+    await expect(page.getByRole('cell', { name: 'Club', exact: true })).toHaveCount(0);
+  });
+
+  test('adds a run of numbered grades at once, skipping the ones that exist', async () => {
+    const { page } = owner;
+    await open(page, `${base}/structure`);
+    await page.getByRole('button', { name: 'Add several grades' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Add several grades' });
+    await dialog.getByLabel('Name').fill('Level');
+    await dialog.getByLabel('First number').fill('1');
+    await dialog.getByLabel('Last number').fill('3');
+    await expect(dialog.getByRole('list', { name: 'To add' }).getByRole('listitem')).toHaveText(['Level 1', 'Level 2', 'Level 3']);
+    await dialog.getByRole('button', { name: 'Add 3 grades' }).click();
+    const grades = page.getByRole('table', { name: 'Grades' });
+    for (const name of ['Level 1', 'Level 2', 'Level 3']) await expect(grades.getByRole('cell', { name, exact: true })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Add several grades' }).click();
+    await dialog.getByLabel('Name').fill('Level');
+    await dialog.getByLabel('Last number').fill('4');
+    await dialog.getByLabel('Streams in each').selectOption({ label: 'None' });
+    await expect(dialog.getByText('Preview: 1 to add, 3 already there')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Add 1 grade' }).click();
+    await expect(grades.getByRole('cell', { name: 'Level 4', exact: true })).toBeVisible();
+    // The tiers table counts what is in each tier.
+    await expect(page.getByRole('table', { name: 'Tiers' }).getByRole('row', { name: /^Grade Grades 6 No/ })).toBeVisible();
   });
 
   test('ticks the structure on the checklist', async () => {
     const { page } = owner;
-    await open(page, base);
+    await open(page, `${base}?setup`);
     await expect(item(page, 'The academic structure is defined')).toContainText('Done');
   });
 });
 
 test.describe('subjects', () => {
+  const addSubject = async (page: import('@playwright/test').Page, name: string, code = '', category = '') => {
+    await page.getByRole('button', { name: 'Add subject', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Add a subject' });
+    await dialog.getByLabel('Subject name').fill(name);
+    await dialog.getByLabel('Code (optional)').fill(code);
+    if (category) await dialog.getByLabel('Category').selectOption({ label: category });
+    await dialog.getByRole('button', { name: 'Save subject' }).click();
+    return dialog;
+  };
+
   test('creates categories and subjects, with unique names and codes', async () => {
     const { page } = owner;
     await open(page, `${base}/subjects`);
     await expect(page.getByText('No subjects yet.')).toBeVisible();
 
-    await field(page, 'New category').fill('Sciences');
-    await page.getByRole('button', { name: 'Add category' }).click();
-    await expect(page.getByRole('list', { name: 'Categories' }).getByText('Sciences')).toBeVisible();
+    await page.getByRole('button', { name: 'Add category', exact: true }).click();
+    await page.getByLabel('New category').fill('Sciences');
+    await page.getByRole('button', { name: 'Save category' }).click();
+    await expect(page.getByRole('table', { name: 'Categories' }).getByRole('cell', { name: 'Sciences', exact: true })).toBeVisible();
 
-    await field(page, 'Subject name').fill('Mathematics');
-    await field(page, 'Code (optional)').fill('MATH');
-    await field(page, 'Category').selectOption({ label: 'Sciences' });
-    await page.getByRole('button', { name: 'Add subject' }).click();
-    await expect(page.getByRole('list', { name: 'Subjects' }).getByText('Mathematics')).toBeVisible();
+    await addSubject(page, 'Mathematics', 'MATH', 'Sciences');
+    const subjects = page.getByRole('table', { name: 'Subjects' });
+    await expect(subjects.getByRole('cell', { name: 'Mathematics', exact: true })).toBeVisible();
 
-    await field(page, 'Subject name').fill('Further Mathematics');
-    await field(page, 'Code (optional)').fill('math');
-    await page.getByRole('button', { name: 'Add subject' }).click();
-    await expect(alertOf(page).filter({ hasText: 'The code "math" is already used by another subject' })).toBeVisible();
-
-    await field(page, 'Subject name').fill('French');
-    await field(page, 'Code (optional)').fill('');
-    await page.getByRole('button', { name: 'Add subject' }).click();
-    await expect(page.getByRole('list', { name: 'Subjects' }).getByText('French')).toBeVisible();
+    const dialog = await addSubject(page, 'Further Mathematics', 'math');
+    await expect(dialog.getByRole('alert').filter({ hasText: 'The code "math" is already used by another subject' })).toBeVisible();
+    await dialog.getByLabel('Subject name').fill('French');
+    await dialog.getByLabel('Code (optional)').fill('');
+    await dialog.getByRole('button', { name: 'Save subject' }).click();
+    await expect(subjects.getByRole('cell', { name: 'French', exact: true })).toBeVisible();
   });
 
   test('offers a subject only where it is taught', async () => {
     const { page } = owner;
     await page.getByRole('button', { name: 'Where Mathematics is taught' }).click();
-    await expect(page.getByText('Nowhere yet.')).toBeVisible();
-    const panel = page.getByRole('listitem').filter({ hasText: 'Mathematics' }).filter({ has: page.getByText('Taught in') }).first();
+    const panel = page.getByRole('dialog', { name: 'Where Mathematics is taught' });
+    await expect(panel.getByText('Nowhere yet.')).toBeVisible();
     await panel.getByLabel('Grade 1').check();
     await panel.getByLabel('Grade 2').check();
     await panel.getByRole('button', { name: 'Offer here' }).click();
-    await expect(page.getByRole('list', { name: 'Where Mathematics is taught' }).getByRole('listitem')).toHaveCount(2);
+    const places = panel.getByRole('list', { name: 'Where Mathematics is taught' });
+    await expect(places.getByRole('listitem')).toHaveCount(2);
 
-    await page.getByRole('button', { name: 'Stop teaching Mathematics in Grade 2' }).click();
-    await expect(page.getByRole('list', { name: 'Where Mathematics is taught' }).getByRole('listitem')).toHaveCount(1);
-    await page.getByRole('button', { name: 'Make elective' }).click();
-    await expect(page.getByRole('list', { name: 'Where Mathematics is taught' }).getByText('Elective')).toBeVisible();
+    await panel.getByRole('button', { name: 'Stop teaching Mathematics in Grade 2' }).click();
+    await expect(places.getByRole('listitem')).toHaveCount(1);
+    await panel.getByRole('button', { name: 'Make elective' }).click();
+    await expect(places.getByText('Elective')).toBeVisible();
+    await panel.getByRole('button', { name: 'Close' }).click();
+
+    // The table says how many places it is taught in, and which are compulsory.
+    await expect(page.getByRole('row', { name: /^Mathematics/ })).toContainText('1 place1 elective');
 
     // French is not taught anywhere, and the list says so.
     await expect(page.getByText('Not offered anywhere yet')).toBeVisible();
@@ -392,15 +459,16 @@ test.describe('subjects', () => {
   test('keeps a subject that is in use, making it inactive instead of deleting it', async () => {
     const { page } = owner;
     await page.getByRole('button', { name: 'Edit Mathematics' }).click();
-    await page.getByRole('button', { name: 'Delete' }).click();
-    await expect(alertOf(page).filter({ hasText: 'is offered in 1 place(s). Make it inactive instead' })).toBeVisible();
-    await page.getByRole('button', { name: 'Make inactive' }).click();
-    await expect(page.getByRole('list', { name: 'Subjects' }).getByText('Inactive', { exact: true })).toBeVisible();
+    const edit = page.getByRole('dialog', { name: 'Edit Mathematics' });
+    await edit.getByRole('button', { name: 'Delete' }).click();
+    await expect(edit.getByRole('alert').filter({ hasText: 'is offered in 1 place(s). Make it inactive instead' })).toBeVisible();
+    await edit.getByRole('button', { name: 'Make inactive' }).click();
+    await expect(page.getByRole('table', { name: 'Subjects' }).getByText('Inactive', { exact: true })).toBeVisible();
   });
 
   test('is a recommended checklist item, and does not hold up opening the school', async () => {
     const { page } = owner;
-    await open(page, base);
+    await open(page, `${base}?setup`);
     await expect(item(page, 'Subjects are set up')).toContainText('Done');
     await expect(page.getByText('Everything required is done. The school can be opened.')).toBeVisible();
   });
@@ -409,22 +477,26 @@ test.describe('subjects', () => {
 test.describe('opening the school', () => {
   test('the administrator opens the school themselves once required setup is done', async () => {
     const { page } = owner;
-    await open(page, base);
+    await open(page, `${base}?setup`);
     await page.getByRole('button', { name: 'Finish setup and open the school' }).click();
     await expect(page.getByText('The school is operational.', { exact: true })).toBeVisible();
+    // Setup is finished, so the school's home is now its dashboard; the account menu still opens the checklist.
+    await open(page, base);
+    await expect(page).toHaveURL(/\/dashboard$/);
     await expect(page.getByText('Operational', { exact: true }).first()).toBeVisible();
     await expect(page.getByRole('button', { name: 'Finish setup and open the school' })).toHaveCount(0);
 
     await platform.page.goto('/platform/schools');
-    await expect(platform.page.getByRole('heading', { name: 'Schools and registrations' })).toBeVisible();
+    await expect(platform.page.getByRole('heading', { name: 'Registrations', level: 1 })).toBeVisible();
   });
 
   test('an operational school can still be configured', async () => {
     const { page } = owner;
     await open(page, `${base}/subjects`);
-    await field(page, 'Subject name').fill('Science');
-    await page.getByRole('button', { name: 'Add subject' }).click();
-    await expect(page.getByRole('list', { name: 'Subjects' }).getByText('Science', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Add subject', exact: true }).click();
+    await page.getByLabel('Subject name').fill('Science');
+    await page.getByRole('button', { name: 'Save subject' }).click();
+    await expect(page.getByRole('table', { name: 'Subjects' }).getByRole('cell', { name: 'Science', exact: true })).toBeVisible();
   });
 
   test('completing a year keeps it as history', async () => {
@@ -496,7 +568,7 @@ test.describe('access', () => {
   test('another school\'s people, and the platform team, cannot see or change this school', async ({ browser }) => {
     const stranger = await newActor(browser);
     await signUp(stranger.page, 'Kofi Stranger', `stranger.${tag()}@browser-test.example`);
-    await open(stranger.page, base);
+    await open(stranger.page, `${base}?setup`);
     await expect(stranger.page.getByText(/could not be found|404/i).first()).toBeVisible();
     await open(stranger.page, `${base}/settings`);
     await expect(stranger.page.getByText(/could not be found|404/i).first()).toBeVisible();

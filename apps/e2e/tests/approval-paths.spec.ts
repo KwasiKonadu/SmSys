@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import {
+  openTab,
   alertOf,
   aSchool,
   csrf,
@@ -47,6 +48,7 @@ test.describe('approval where the registrant is the school administrator', () =>
     await expect(admin.page.getByText(`Efua Proprietor (${registrantEmail}) now administers the school.`)).toBeVisible();
     await expect(admin.page.getByLabel('Invitation link')).toHaveCount(0);
     await expect(admin.page.getByText('Setup in progress', { exact: true }).first()).toBeVisible();
+    await openTab(admin.page, 'Administration');
     await expect(admin.page.getByText('The primary administrator has taken up the school')).toBeVisible();
     await expect(admin.page.getByRole('button', { name: 'Mark operational' })).toBeDisabled();
 
@@ -54,13 +56,13 @@ test.describe('approval where the registrant is the school administrator', () =>
     const base = await openSchool(registrant.page, school.name);
     await finishSetupSteps(registrant.page, base);
     await admin.page.reload();
+    await openTab(admin.page, 'Administration');
     await admin.page.getByRole('button', { name: 'Mark operational' }).click();
     await expect(admin.page.getByText('Operational', { exact: true }).first()).toBeVisible();
 
     // The registrant now has the school, in the same account, with no further steps.
     await registrant.page.goto('/');
-    await expect(registrant.page.getByText(school.name)).toBeVisible();
-    await expect(registrant.page.getByText('School administrator', { exact: true })).toBeVisible();
+    await expect(registrant.page).toHaveURL(/\/dashboard$/);
     await registrant.page.goto('/registrations');
     await expect(registrant.page.getByText('Operational', { exact: true })).toBeVisible();
 
@@ -70,7 +72,7 @@ test.describe('approval where the registrant is the school administrator', () =>
 });
 
 test.describe('invitation of someone who already has an account', () => {
-  test('is accepted while signed in as that person, and refused for anyone else', async ({ browser }) => {
+  test('gives them a separate account for the school, leaving the other as it was', async ({ browser }) => {
     const registrant = await newActor(browser);
     const admin = await newActor(browser);
     const existing = await newActor(browser);
@@ -93,26 +95,24 @@ test.describe('invitation of someone who already has an account', () => {
     const link = await admin.page.getByLabel('Invitation link').inputValue();
     const path = new URL(link).pathname + new URL(link).search;
 
-    // Someone else who is signed in cannot take it up.
-    await registrant.page.goto(path);
-    await expect(registrant.page.getByText(`An account already exists for ${existingEmail}`)).toBeVisible();
-    await expect(registrant.page.getByText('You are signed in as someone else')).toBeVisible();
-    await expect(registrant.page.getByRole('button', { name: 'Accept the invitation' })).toHaveCount(0);
-
-    // The invited person, signed in, accepts it.
+    // Signed in to their other account, they are still asked to create one for this school.
     await existing.page.goto(path);
     await expect(existing.page.getByText(`administer ${school.name}`)).toBeVisible();
-    await existing.page.getByRole('button', { name: 'Accept the invitation' }).click();
-    // Accepting opens the school itself.
-    await expect(existing.page.getByRole('heading', { name: 'School setup' })).toBeVisible();
-    await expect(existing.page.getByText(school.name).first()).toBeVisible();
+    await expect(existing.page.getByRole('button', { name: 'Accept the invitation' })).toHaveCount(0);
+    const password = 'A-Different-Password-4!';
+    await existing.page.getByLabel('Choose a password (12 characters or more)').fill(password);
+    await existing.page.getByLabel('Confirm password').fill(password);
+    await existing.page.getByRole('button', { name: 'Create my account and take up the school' }).click();
+    await expect(existing.page.getByRole('heading', { name: `Welcome, Existing Person` })).toBeVisible();
 
-    // Not signed in at all: told to sign in first.
-    const anonymous = await newActor(browser);
-    await anonymous.page.goto(path);
-    await expect(anonymous.page.getByText('This invitation is not valid')).toBeVisible();
+    // The first account has no school, and the used link opens nothing.
+    const other = await newActor(browser);
+    await signIn(other.page, existingEmail, PASSWORD);
+    await expect(other.page.getByText('You are not a member of any school yet.')).toBeVisible();
+    await other.page.goto(path);
+    await expect(other.page.getByText('This invitation is not valid')).toBeVisible();
 
-    for (const actor of [registrant, admin, existing, anonymous]) await actor.context.close();
+    for (const actor of [registrant, admin, existing, other]) await actor.context.close();
   });
 
   test('a fresh invitation replaces an unused one', async ({ browser }) => {
@@ -131,6 +131,7 @@ test.describe('invitation of someone who already has an account', () => {
 
     // Someone else is appointed instead, from the school's page.
     await admin.page.reload();
+    await openTab(admin.page, 'Administration');
     await admin.page.getByText('Appoint someone else, or issue a new invitation').click();
     await admin.page.locator('#admin-name').fill('Second Choice');
     await admin.page.locator('#admin-email').fill(`second.${t}@browser-test.example`);
@@ -162,6 +163,7 @@ test.describe('rejection', () => {
     await admin.page.getByRole('button', { name: 'Start review' }).click();
 
     // An identifier the issuer does not recognise blocks approval.
+    await openTab(admin.page, 'Verification');
     const row = admin.page.locator('li', { hasText: school.identifier });
     await row.getByRole('button', { name: 'Not valid' }).click();
     await expect(row.getByText('not valid', { exact: true })).toBeVisible();
@@ -276,9 +278,9 @@ test.describe('registering a school on its behalf', () => {
     await admin.page.getByRole('button', { name: 'Approve and appoint' }).click();
     await expect(admin.page.getByText(`Give this link to ${school.adminName}`)).toBeVisible();
 
-    // And it is in the list, marked as created by the platform.
-    await admin.page.goto(`/platform/schools?q=${encodeURIComponent(school.name)}`);
-    await expect(admin.page.getByText('created by platform')).toBeVisible();
+    // Approved, it is now among the schools.
+    await admin.page.goto(`/platform?q=${encodeURIComponent(school.name)}`);
+    await expect(admin.page.getByRole('link', { name: school.name })).toBeVisible();
     await admin.context.close();
   });
 });

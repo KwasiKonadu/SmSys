@@ -9,7 +9,7 @@ import { ExamConfigService } from './exam-config.service.js';
 import { ExamReportsService } from './exam-reports.service.js';
 import { ExamResultsService } from './exam-results.service.js';
 import {
-  batchSchema, categorySchema, categoryUpdateSchema, componentParams, componentSchema, componentUpdateSchema, correctionSchema, examQuery, examSchema, examUpdateSchema, exportQuery,
+  batchSchema, categorySchema, categoryUpdateSchema, componentParams, componentSchema, componentUpdateSchema, correctionSchema, examQuery, examSchema, examTypeSchema, examUpdateSchema, exportQuery,
   gradingSystemSchema, gradingUpdateSchema, gradingVersionSchema, historyQuery, idParams, reportQuery, resultQuery, returnSchema, scoresSchema, sheetQuery, studentParams,
 } from './exam-schemas.js';
 import { ExamScoresService } from './exam-scores.service.js';
@@ -59,6 +59,18 @@ export class ExamsController {
 
   @RequireSchoolPermission(P.GRADING_MANAGE) @Post('grading-systems/:id/versions')
   addGradingVersion(@CurrentSchool() school: Ctx, @CurrentAuth() auth: AuthContext, @Param({ schema: idParams }) p: Id, @Body({ schema: gradingVersionSchema }) body: z.infer<typeof gradingVersionSchema>) { return this.config.addGradingVersion(school.schoolId, p.id, auth.user.id, body); }
+
+  @RequireSchoolPermission(P.READ) @Get('types')
+  types(@CurrentSchool() school: Ctx) { return this.config.types(school.schoolId); }
+
+  @RequireSchoolPermission(P.GRADING_MANAGE) @Post('types')
+  createType(@CurrentSchool() school: Ctx, @CurrentAuth() auth: AuthContext, @Body({ schema: examTypeSchema }) body: z.infer<typeof examTypeSchema>) { return this.config.saveType(school.schoolId, auth.user.id, body); }
+
+  @RequireSchoolPermission(P.GRADING_MANAGE) @Put('types/:id')
+  updateType(@CurrentSchool() school: Ctx, @CurrentAuth() auth: AuthContext, @Param({ schema: idParams }) p: Id, @Body({ schema: examTypeSchema }) body: z.infer<typeof examTypeSchema>) { return this.config.saveType(school.schoolId, auth.user.id, body, p.id); }
+
+  @RequireSchoolPermission(P.GRADING_MANAGE) @Delete('types/:id')
+  removeType(@CurrentSchool() school: Ctx, @CurrentAuth() auth: AuthContext, @Param({ schema: idParams }) p: Id) { return this.config.removeType(school.schoolId, p.id, auth.user.id); }
 
   // --- Examinations ---
 

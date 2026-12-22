@@ -10,7 +10,7 @@ export const metadata = { title: "New fee · School Management" };
 
 export default function NewFeePage(props: PageProps<"/[schoolId]/fees/new">) {
   return (
-    <main className="mx-auto w-full max-w-3xl flex-1 p-8">
+    <main className="page">
       <Suspense fallback={<p className="text-sm">Loading…</p>}><Content params={props.params} /></Suspense>
     </main>
   );
@@ -25,7 +25,7 @@ async function Content({ params }: { params: Promise<{ schoolId: string }> }) {
   if (structure.status !== "ok") notFound();
   return (
     <div className="flex flex-col gap-4">
-      <h1 className="text-2xl font-semibold">New fee</h1>
+      <h1 className="page-title">New fee</h1>
       <FeeConfigurationForm schoolId={schoolId} years={structure.data.years} units={structure.data.units} currency={settings.status === "ok" ? settings.data.profile.currencyCode : "GHS"} />
     </div>
   );

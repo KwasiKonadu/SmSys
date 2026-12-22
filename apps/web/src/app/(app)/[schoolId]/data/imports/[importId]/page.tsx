@@ -2,12 +2,11 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { AutoRefresh } from "@/components/data/auto-refresh";
-import { DataNav } from "@/components/data/data-nav";
 import { ImportActions } from "@/components/data/import-actions";
 import { ImportRows } from "@/components/data/import-rows";
 import { MappingForm } from "@/components/data/mapping-form";
 import { MODE_LABELS, MOVING, STATUS_LABELS, statusTone, type ImportRow, type ImportTypeInfo, type ImportView, type Paged, type Template } from "@/components/data/types";
-import { Pager } from "@/components/notifications/pager";
+import { Pager } from "@/components/ui/pager";
 import { Badge } from "@/components/ui/badge";
 import { Alert, Section } from "@/components/ui/section";
 import { schoolPermissions } from "@/lib/school";
@@ -20,7 +19,7 @@ const SHOW: Record<string, string> = { all: "All rows", problems: "Problems", cr
 
 export default function ImportPage(props: PageProps<"/[schoolId]/data/imports/[importId]">) {
   return (
-    <main className="mx-auto w-full max-w-3xl flex-1 p-8">
+    <main className="page">
       <Suspense fallback={<p className="text-sm">Loading…</p>}><Content params={props.params} search={props.searchParams} /></Suspense>
     </main>
   );
@@ -57,9 +56,8 @@ async function Content({ params, search }: { params: Promise<{ schoolId: string;
 
   return (
     <div className="flex flex-col gap-6">
-      <DataNav schoolId={schoolId} can={can} />
       <div>
-        <h1 className="text-2xl font-semibold break-words">{job.fileName}</h1>
+        <h1 className="page-title break-words">{job.fileName}</h1>
         <p className="mt-1 flex flex-wrap items-center gap-2 text-sm">
           <Badge tone={statusTone(job.status)}>{STATUS_LABELS[job.status]}</Badge>
           <span>{job.label} · {job.format} · {job.totalRows} rows · {MODE_LABELS[job.mode]}</span>
@@ -79,7 +77,7 @@ async function Content({ params, search }: { params: Promise<{ schoolId: string;
           <dl className="grid grid-cols-3 gap-3 text-sm">
             {counts.map(([label, n]) => (
               <div key={label}>
-                <dt className="text-foreground/70">{label}</dt>
+                <dt className="text-muted-foreground">{label}</dt>
                 <dd className="text-lg font-semibold">{n ?? 0}</dd>
               </div>
             ))}
@@ -95,7 +93,7 @@ async function Content({ params, search }: { params: Promise<{ schoolId: string;
       {rows?.status === "ok" && type.allowed && validated && (
         <Section
           title="Rows"
-          actions={!job.purged && <a className="text-sm underline" href={`/api${api}/${importId}/errors.csv`}>Download error report</a>}
+          actions={!job.purged && <a className="text-sm link" href={`/api${api}/${importId}/errors.csv`}>Download error report</a>}
         >
           <nav aria-label="Filter rows" className="mb-3 flex flex-wrap gap-3 text-sm">
             {Object.entries(SHOW).map(([key, label]) => (
@@ -103,7 +101,7 @@ async function Content({ params, search }: { params: Promise<{ schoolId: string;
             ))}
           </nav>
           <ImportRows key={`${job.revision}-${show}-${page}`} schoolId={schoolId} importId={importId} rows={rows.data.items} editable={editable && manage && job.status !== "MAPPING_REQUIRED"} />
-          <Pager page={rows.data.page} pageSize={rows.data.pageSize} total={rows.data.total} href={(p) => `${base}?show=${show}&page=${p}`} />
+          {rows.data.total > rows.data.pageSize && <Pager page={rows.data.page} pageSize={rows.data.pageSize} total={rows.data.total} href={(p) => `${base}?show=${show}&page=${p}`} />}
         </Section>
       )}
       <Section title="History">

@@ -1,3 +1,4 @@
+import type { z } from 'zod';
 import {
   Body,
   Controller,
@@ -70,7 +71,7 @@ export class PlatformController {
 
   @RequirePlatformPermission(P.REGISTRATIONS_READ)
   @Get('schools')
-  schools(@Query({ schema: schoolListQuery }) query: { q?: string; page: number }) {
+  schools(@Query({ schema: schoolListQuery }) query: z.infer<typeof schoolListQuery>) {
     return this.queries.schools(query);
   }
 

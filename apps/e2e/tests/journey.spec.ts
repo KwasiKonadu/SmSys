@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import {
+  openTab,
   type Actor,
   alertOf,
   aSchool,
@@ -177,6 +178,9 @@ test.describe('platform administrator: review', () => {
     await signInAsAdmin(page);
     await page.getByRole('link', { name: 'Platform administration' }).click();
     await expect(page.getByRole('heading', { name: 'Schools', level: 1 })).toBeVisible();
+    // The review queue is on the administrator's home page.
+    await page.getByRole('link', { name: 'Home' }).click();
+    await expect(page.getByRole('heading', { name: 'Dashboard', level: 1 })).toBeVisible();
     const waiting = page.getByRole('link', { name: /Awaiting review/ });
     await expect(waiting).toBeVisible();
     await expect(page.getByText(`Longest waiting:`)).toBeVisible();
@@ -189,14 +193,14 @@ test.describe('platform administrator: review', () => {
     const { page } = admin;
     await page.goto('/platform/schools');
     await page.getByLabel('Search').fill(school.identifier);
-    await page.getByRole('button', { name: 'Filter' }).click();
+    await page.getByLabel('Search').press('Enter');
     await expect(page.getByRole('link', { name: school.name })).toBeVisible();
 
     await page.getByLabel('Search').fill('no school has this name');
-    await page.getByRole('button', { name: 'Filter' }).click();
+    await page.getByLabel('Search').press('Enter');
     await expect(page.getByText('Nothing matches.')).toBeVisible();
 
-    await page.goto(`/platform/schools?q=${encodeURIComponent(school.name)}&stage=OPERATIONAL`);
+    await page.goto(`/platform/schools?q=${encodeURIComponent(school.name)}&stage=REJECTED`);
     await expect(page.getByText('Nothing matches.')).toBeVisible();
     await page.goto(`/platform/schools?q=${encodeURIComponent(school.name)}&stage=SUBMITTED&country=GH&schoolType=basic`);
     await expect(page.getByRole('link', { name: school.name })).toBeVisible();
@@ -213,6 +217,7 @@ test.describe('platform administrator: review', () => {
 
   test('checks the registration number', async () => {
     const { page } = admin;
+    await openTab(page, 'Verification');
     const row = page.locator('li', { hasText: school.identifier });
     await row.getByRole('button', { name: 'Verified' }).click();
     await expect(row.getByText('verified', { exact: true })).toBeVisible();
@@ -286,7 +291,9 @@ test.describe('platform administrator: approval with an invited administrator', 
   test('reviews the corrected submission and approves it', async () => {
     const { page } = admin;
     await openInPlatform(page, school.name);
-    await expect(page.getByText(/Submissions/)).toBeVisible();
+    await openTab(page, 'History');
+    await expect(page.getByRole('heading', { name: 'Submissions' })).toBeVisible();
+    await openTab(page, 'Overview');
     await reviewAndAcceptDocuments(page);
 
     await page.getByRole('button', { name: 'Approve…' }).click();
@@ -308,6 +315,7 @@ test.describe('platform administrator: approval with an invited administrator', 
     await expect(page.getByLabel('Invitation link')).toHaveCount(0);
     const token = new URL(invitationLink).searchParams.get('token')!;
     expect(await page.content()).not.toContain(token);
+    await openTab(page, 'Administration');
     await expect(page.getByText(`Invited: ${school.adminName}`)).toBeVisible();
     await expect(page.getByText('Nobody has taken up the school yet.')).toBeVisible();
   });
@@ -346,9 +354,8 @@ test.describe('invited administrator', () => {
     await expect(page.getByRole('heading', { name: `Welcome, ${school.adminName}` })).toBeVisible();
     await expect(page.getByText('Your email address is not verified.')).toBeVisible();
     await verifyEmail(page, school.adminEmail);
-    await page.goto('/');
-    await expect(page.getByText(school.name)).toBeVisible();
-    await expect(page.getByText('School administrator', { exact: true })).toBeVisible();
+    // Once verified, their school is their home.
+    await openSchool(page, school.name);
   });
 
   test('cannot use the same invitation again', async () => {
@@ -377,7 +384,8 @@ test.describe('platform administrator: school lifecycle', () => {
     const { page } = admin;
     await page.goto(`/platform/schools/${registrationId}`);
     await expect(page.getByText('Setup in progress', { exact: true }).first()).toBeVisible();
-    await expect(page.getByText(`${school.adminName} (${school.adminEmail})`).first()).toBeVisible();
+    await openTab(page, 'Administration');
+    await expect(page.getByText(`${school.adminName} (${school.adminEmail})`).filter({ visible: true }).first()).toBeVisible();
     await expect(page.getByText('The primary administrator has taken up the school')).toBeVisible();
     await expect(page.getByText('School profile confirmed')).toBeVisible();
     await expect(page.getByText('Subjects are set up')).toBeVisible();
@@ -396,11 +404,12 @@ test.describe('platform administrator: school lifecycle', () => {
   test('the school administrator finishes setup, then the platform marks the school operational', async () => {
     const base = await openSchool(invitee.page, school.name);
     await finishSetupSteps(invitee.page, base);
-    await invitee.page.goto(base);
+    await invitee.page.goto(`${base}?setup`);
     await expect(invitee.page.getByText('Everything required is done. The school can be opened.')).toBeVisible();
 
     const { page } = admin;
     await page.goto(`/platform/schools/${registrationId}`);
+    await openTab(page, 'Administration');
     await page.getByRole('button', { name: 'Mark operational' }).click();
     await expect(page.getByText('Operational', { exact: true }).first()).toBeVisible();
     await expect(page.getByRole('button', { name: 'Mark operational' })).toHaveCount(0);
@@ -440,7 +449,7 @@ test.describe('platform administrator: school lifecycle', () => {
 
     const member = invitee.page;
     await member.goto('/');
-    await expect(member.getByText(school.name)).toBeVisible();
+    await expect(member.getByText(school.name).filter({ visible: true }).first()).toBeVisible();
     await expect(member.getByText(/Suspended: access is closed/)).toHaveCount(0);
     const access = await (await member.request.get('/api/auth/me/access')).json();
     expect((await member.request.get(`/api/schools/${access.schools[0].school.id}/overview`)).status()).toBe(200);
@@ -449,6 +458,7 @@ test.describe('platform administrator: school lifecycle', () => {
   test('keeps a complete history, with who did what', async () => {
     const { page } = admin;
     await page.goto(`/platform/schools/${registrationId}`);
+    await openTab(page, 'History');
     const history = page.locator('section', { has: page.getByRole('heading', { name: 'History' }) });
     for (const [what, who] of [
       ['Registration started', 'Ama Registrant'],
@@ -469,7 +479,7 @@ test.describe('platform administrator: school lifecycle', () => {
 
   test('the platform dashboard now counts the operational school', async () => {
     const { page } = admin;
-    await page.goto('/platform');
+    await page.goto('/');
     const operational = page.getByRole('link', { name: /Operational/ });
     await expect(operational).toBeVisible();
     await operational.click();
@@ -480,6 +490,7 @@ test.describe('platform administrator: school lifecycle', () => {
 test('signing out ends the session', async () => {
   const { page } = invitee;
   await page.goto('/');
+  await page.getByRole('button', { name: 'Account menu' }).click();
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page).toHaveURL(/\/login/);
   await page.goto('/');

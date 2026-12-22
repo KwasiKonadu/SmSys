@@ -369,7 +369,7 @@ describe('Verification, approval and the primary administrator', () => {
 
       await post('/invitations/activate', { token, password: PASSWORD }).expect(201);
 
-      const user = await prisma.user.findUniqueOrThrow({ where: { email: 'head@school.test' } });
+      const user = await prisma.user.findFirstOrThrow({ where: { email: 'head@school.test' } });
       expect(user).toMatchObject({ fullName: 'Efua Head', status: 'ACTIVE' });
       // The token was handed over by a person, so it proves nothing about the address.
       expect(user.emailVerifiedAt).toBeNull();
@@ -393,36 +393,33 @@ describe('Verification, approval and the primary administrator', () => {
       expect(admin.user.id).toBeTruthy();
     });
 
-    it('does not let someone who registered the invitee\'s email address first take their place', async () => {
+    it('gives someone who registered the invitee\'s email address first nothing of theirs', async () => {
       const { token, schoolId } = await approvedWithInvitation();
-      // An attacker creates an account with the invitee's address before the invitee does.
+      // An attacker creates an applicant account with the invitee's address before the invitee does.
       await post('/onboarding/accounts', { fullName: 'Impostor', email: 'head@school.test', password: PASSWORD }).expect(201);
       const impostor = as(app, await login(app, 'head@school.test'));
-
-      // Having the account is not enough: no membership, no access, no way in without the token.
       await impostor.get(`/schools/${schoolId}/overview`).expect(404);
+      await impostor.post('/invitations/accept').send({ token }).expect(404);
+
+      // The real invitee gets the school's own account, separate from that one.
+      await post('/invitations/activate', { token, password: 'The-Real-Head-Password-7!' }).expect(201);
       expect((await impostor.get('/auth/me/access').expect(200)).body.schools).toEqual([]);
-      await impostor.post('/invitations/accept').send({ token: 'x'.repeat(43) }).expect(404);
-      // The real invitee, holding the token, is told to sign in rather than get a second account.
-      await post('/invitations/activate', { token, password: PASSWORD }).expect(409);
-      expect(await prisma.schoolMembership.count()).toBe(0);
+      expect(await prisma.user.count({ where: { email: 'head@school.test' } })).toBe(2);
+      expect(await prisma.schoolMembership.count()).toBe(1);
     });
 
-    it('lets an existing account holder accept, but only the invited account', async () => {
+    it('makes a separate account for someone who already has one elsewhere', async () => {
       const { token, schoolId, other } = await approvedWithInvitation('kofi@example.test', 'Kofi Other');
 
-      expect((await post('/invitations/inspect', { token }).expect(200)).body.accountExists).toBe(true);
-      await other.client.post('/invitations/accept').send({ token: 'nope'.repeat(10) }).expect(404);
-      const outsider = await fixtures.user({ email: 'outsider@example.test' });
-      expect(outsider.id).toBeTruthy();
-      await as(app, await login(app, 'outsider@example.test')).post('/invitations/accept').send({ token }).expect(404); // not the invited account
-      await post('/invitations/accept', { token }).expect(401);
+      expect((await post('/invitations/inspect', { token }).expect(200)).body.accountExists).toBe(false);
+      // The account from elsewhere cannot take the school up, though the address matches.
+      await other.client.post('/invitations/accept').send({ token }).expect(404);
+      await post('/invitations/activate', { token, password: 'Another-School-Password-8!' }).expect(201);
 
-      await other.client.post('/invitations/accept').send({ token }).expect(200);
-
-      await other.client.get(`/schools/${schoolId}/overview`).expect(200);
-      expect(await prisma.user.count({ where: { email: 'kofi@example.test' } })).toBe(1);
-      expect((await prisma.school.findUniqueOrThrow({ where: { id: schoolId } })).primaryAdministratorUserId).toBe(other.user.id);
+      const school = await prisma.school.findUniqueOrThrow({ where: { id: schoolId } });
+      expect(school.primaryAdministratorUserId).not.toBe(other.user.id);
+      await other.client.get(`/schools/${schoolId}/overview`).expect(404);
+      expect(await prisma.user.count({ where: { email: 'kofi@example.test' } })).toBe(2);
     });
 
     it('refuses an expired token', async () => {
@@ -445,7 +442,7 @@ describe('Verification, approval and the primary administrator', () => {
       await post('/invitations/inspect', { token }).expect(404); // the first is revoked
       await post('/invitations/activate', { token: second.body.invitationToken, password: PASSWORD }).expect(201);
       expect((await prisma.school.findUniqueOrThrow({ where: { id: schoolId } })).primaryAdministratorUserId).toBe(
-        (await prisma.user.findUniqueOrThrow({ where: { email: 'yaw@school.test' } })).id,
+        (await prisma.user.findFirstOrThrow({ where: { email: 'yaw@school.test' } })).id,
       );
       // Once someone holds the school, appointment is refused: that is user management, a later stage.
       const again = await admin.client.post(`/platform/schools/${schoolId}/primary-administrator`).send({ kind: 'person', fullName: 'Third Person', email: 'third@school.test' }).expect(409);

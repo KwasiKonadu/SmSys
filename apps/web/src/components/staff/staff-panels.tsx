@@ -73,7 +73,7 @@ export function AccountPanel({ schoolId, staff, candidates, canManage }: { schoo
           <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
             <p>
               Linked to <strong>{staff.account.fullName}</strong> ({staff.account.email})
-              {staff.account.userStatus !== "ACTIVE" && <span className="text-foreground/70"> · account {staff.account.userStatus.toLowerCase()}</span>}
+              {staff.account.userStatus !== "ACTIVE" && <span className="text-muted-foreground"> · account {staff.account.userStatus.toLowerCase()}</span>}
             </p>
             {canManage && (
               <Button variant="secondary" disabled={busy !== null} onClick={() => run("unlink", `/schools/${schoolId}/staff/${staff.id}/account`, { method: "DELETE" })}>
@@ -98,7 +98,7 @@ export function AccountPanel({ schoolId, staff, candidates, canManage }: { schoo
             </Button>
           </form>
         ) : (
-          <p className="text-sm text-foreground/70">No account is linked.</p>
+          <p className="text-sm text-muted-foreground">No account is linked.</p>
         )}
       </div>
     </Section>
@@ -126,7 +126,7 @@ export function DepartmentsPanel({ schoolId, staff, departments, canManage }: { 
         {error && <Alert tone="error">{error}</Alert>}
         {saved && <Alert tone="good">Departments saved.</Alert>}
         {shown.length === 0 ? (
-          <p className="text-sm text-foreground/70">The school has no departments yet.</p>
+          <p className="text-sm text-muted-foreground">The school has no departments yet.</p>
         ) : (
           <div className="flex flex-wrap gap-4">
             {shown.map((d) => (
@@ -158,11 +158,11 @@ export function PhotoPanel({ schoolId, staff, canManage }: { schoolId: string; s
           // eslint-disable-next-line @next/next/no-img-element -- served by the authenticated API
           <img src={`/api/schools/${schoolId}/staff/${staff.id}/photo?v=${encodeURIComponent(staff.photo.updatedAt)}`} alt={`Photograph of ${staff.name}`} className="h-24 w-24 rounded object-cover" />
         ) : (
-          <p className="text-sm text-foreground/70">No photograph.</p>
+          <p className="text-sm text-muted-foreground">No photograph.</p>
         )}
         {canManage && (
           <div className="flex flex-col gap-2">
-            <label htmlFor="photo-file" className="text-sm font-medium">
+            <label htmlFor="photo-file" className="text-xs font-medium text-muted-foreground">
               {staff.photo ? "Replace photograph" : "Upload photograph"}
             </label>
             <input
@@ -176,7 +176,7 @@ export function PhotoPanel({ schoolId, staff, canManage }: { schoolId: string; s
                 if (file) await run("photo", `/schools/${schoolId}/staff/${staff.id}/photo`, { method: "PUT", body: file, contentType: file.type });
               }}
             />
-            <p className="text-xs text-foreground/60">PNG or JPEG, up to 1 MiB.</p>
+            <p className="text-xs text-muted-foreground">PNG or JPEG, up to 1 MiB.</p>
             {staff.photo && (
               <Button variant="secondary" disabled={busy !== null} onClick={() => run("remove-photo", `/schools/${schoolId}/staff/${staff.id}/photo`, { method: "DELETE" })}>
                 Remove photograph

@@ -77,7 +77,10 @@ describe('Moving documents from PostgreSQL to object storage', () => {
     for (const migration of names().filter((n) => n <= first)) await db.query(sqlOf(migration));
 
     prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: urlOf(migratorLogin) }) });
-    const user = await prisma.user.create({ data: { fullName: 'Old Registrant', email: 'old@example.test', passwordHash: 'x' } });
+    // Written in SQL: the generated client knows columns this old schema does not have yet.
+    const { rows: [user] } = await db.query(
+      `INSERT INTO users (id, full_name, email, password_hash, updated_at) VALUES (gen_random_uuid(), 'Old Registrant', 'old@example.test', 'x', now()) RETURNING id`,
+    );
     const registration = await prisma.schoolRegistration.create({
       data: { registrantUserId: user.id, createdByUserId: user.id, name: 'Legacy School' },
     });

@@ -37,17 +37,17 @@ export function LogoPanel({
       {logo ? (
         <div className="flex items-center gap-4">
           {/* eslint-disable-next-line @next/next/no-img-element -- served by the authenticated API */}
-          <img src={`/api/schools/${schoolId}/logo?v=${version ?? ""}`} alt="Current school logo" className="h-20 w-20 rounded border border-foreground/15 object-contain p-1" />
-          <p className="text-sm text-foreground/70">
+          <img src={`/api/schools/${schoolId}/logo?v=${version ?? ""}`} alt="Current school logo" className="h-20 w-20 rounded border border-navy-200 object-contain p-1" />
+          <p className="text-sm text-muted-foreground">
             {logo.contentType === "image/png" ? "PNG" : "JPEG"}, {formatSize(logo.sizeBytes)}
           </p>
         </div>
       ) : (
-        <p className="text-sm text-foreground/70">No logo yet.</p>
+        <p className="text-sm text-muted-foreground">No logo yet.</p>
       )}
       {canManage && (
         <div className="flex flex-wrap items-center gap-3">
-          <label className="text-sm font-medium" htmlFor="logo-file">
+          <label className="text-xs font-medium text-muted-foreground" htmlFor="logo-file">
             {logo ? "Replace logo" : "Upload logo"}
           </label>
           <input

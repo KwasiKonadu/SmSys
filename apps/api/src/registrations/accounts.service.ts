@@ -12,7 +12,7 @@ const MAX_TRACKED = 10_000;
 
 /**
  * Self-service accounts for people registering a school. They have no roles
- * and no school: the account only lets them own and edit their registrations.
+ * and, until the school is theirs to administer, no school: the account only lets them own and edit their registrations.
  * Email addresses are not verified (no email is sent yet), so an account
  * confers nothing that depends on the address being genuine; the platform
  * decides who administers a school, and does it with an invitation token.
@@ -60,7 +60,8 @@ export class AccountsService {
 
     const user = await this.prisma
       .$transaction(async (tx) => {
-        if (await tx.user.findUnique({ where: { email }, select: { id: true } })) return null;
+        // Only other applicants count: a school's account with this address is somebody's separate account.
+        if (await tx.user.findFirst({ where: { email, schoolId: null }, select: { id: true } })) return null;
         const created = await tx.user.create({
           data: { fullName: input.fullName.trim(), email, passwordHash },
           select: { id: true, fullName: true, email: true },
