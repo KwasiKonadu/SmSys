@@ -112,6 +112,8 @@ export const platformListQuery = z.object({
   q: z.string().trim().max(100).optional(),
   country: z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/).optional(),
   schoolType: z.enum(SCHOOL_TYPES).optional(),
+  /** Leaves out approved applications: those are schools now, and have their own list. */
+  unapproved: z.enum(['true']).optional(),
   page: z.coerce.number().int().min(1).max(10_000).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
 });
@@ -141,4 +143,4 @@ export type OnboardSchool = z.output<typeof onboardSchoolSchema>;
 
 export const schoolIdParams = z.object({ schoolId: z.uuid() });
 export const slugSchema = z.object({ slug }).strict();
-export const schoolListQuery = z.object({ q: z.string().trim().max(100).optional(), page: z.coerce.number().int().min(1).max(10_000).default(1) });
+export const schoolListQuery = z.object({ q: z.string().trim().max(100).optional(), status: z.enum(['APPROVED', 'SETUP_IN_PROGRESS', 'OPERATIONAL', 'SUSPENDED']).optional(), page: z.coerce.number().int().min(1).max(10_000).default(1) });

@@ -159,19 +159,37 @@ export class StudentsService {
     return key;
   }
 
+  /**
+   * The next free number for a year, such as 2026-0007: one past the highest of that shape, stepping over any
+   * that was typed or imported and reads the same. The caller holds the school lock.
+   */
+  private async nextNumber(tx: Prisma.TransactionClient, schoolId: string, year: number) {
+    const [row] = await tx.$queryRaw<{ highest: number | null }[]>`
+      SELECT max(substring(admission_number FROM '^[0-9]{4}-([0-9]{1,9})$')::int) AS highest
+      FROM students WHERE school_id = ${schoolId}::uuid AND admission_number LIKE ${`${year}-%`}`;
+    for (let n = (row?.highest ?? 0) + 1; ; n++) {
+      const admissionNumber = `${year}-${String(n).padStart(4, '0')}`;
+      const admissionKey = identifierKeyOf(admissionNumber);
+      if (!(await tx.student.findFirst({ where: { schoolId, admissionKey }, select: { id: true } }))) return { admissionNumber, admissionKey };
+    }
+  }
+
   /** Creates the person and student inside the caller's transaction, which holds the school lock. */
   async insert(tx: Prisma.TransactionClient, schoolId: string, actorUserId: string, input: StudentInput) {
     const { status: requested, ...rest } = input;
-    const status: StudentStatus = requested ?? (rest.admissionNumber ? 'ACTIVE' : 'DRAFT');
-    if (status === 'ACTIVE' && !rest.admissionNumber) throw invalid('admissionNumber', 'An admission number is required for an active student. Save as a draft to finish later.');
+    const status: StudentStatus = requested ?? 'ACTIVE';
     const personData = dates(pick(rest, PERSON_FIELDS)) as Prisma.PersonUncheckedCreateInput;
     const studentData = dates(pick(rest, STUDENT_FIELDS)) as Record<string, unknown>;
-    const admissionKey = await this.checkNumber(tx, schoolId, rest.admissionNumber);
+    const today = await schoolDate(tx, schoolId);
+    // Numbers are given by the school's system. One that comes with the record, as from an import, is kept.
+    const number = rest.admissionNumber
+      ? { admissionNumber: rest.admissionNumber, admissionKey: await this.checkNumber(tx, schoolId, rest.admissionNumber) }
+      : await this.nextNumber(tx, schoolId, (rest.registeredOn ? toDate(rest.registeredOn) : today).getUTCFullYear());
     const person = await tx.person.create({ data: { ...personData, schoolId, createdByUserId: actorUserId } });
     const student = await tx.student.create({
       data: {
-        ...(studentData as object), extra: rest.extra ?? {}, schoolId, personId: person.id, admissionKey, status,
-        registeredOn: rest.registeredOn ? toDate(rest.registeredOn) : status === 'DRAFT' ? null : await schoolDate(tx, schoolId), createdByUserId: actorUserId,
+        ...(studentData as object), ...number, extra: rest.extra ?? {}, schoolId, personId: person.id, status,
+        registeredOn: rest.registeredOn ? toDate(rest.registeredOn) : status === 'DRAFT' ? null : today, createdByUserId: actorUserId,
       } as Prisma.StudentUncheckedCreateInput,
     });
     await this.s.record(tx, 'STUDENT_CHANGED', schoolId, actorUserId, {
@@ -247,7 +265,6 @@ export class StudentsService {
       if (before.status === input.status) throw conflict('STATUS_UNCHANGED', `This student is already ${input.status.toLowerCase()}`);
       const next = input.status;
       if (before.status === 'ARCHIVED' && next === 'ARCHIVED') throw conflict('STATUS_UNCHANGED', 'This student is already archived');
-      if (next === 'ACTIVE' && !before.admissionNumber) throw invalid('admissionNumber', 'Give the student an admission number before making them active');
       if (next === 'DRAFT' && before.status !== 'DRAFT') throw conflict('STATUS_NOT_ALLOWED', 'A student cannot go back to being a draft');
 
       const running = await tx.enrollment.findMany({ where: { schoolId, studentId: id, status: 'ACTIVE' }, select: { id: true, unitId: true } });
@@ -282,6 +299,8 @@ export class StudentsService {
           archivedAt: archiving ? new Date() : null,
           statusBeforeArchive: archiving ? before.status : null,
           ...(next === 'ACTIVE' && !before.registeredOn && { registeredOn: await schoolDate(tx, schoolId) }),
+          // A record made before numbers were given automatically gets one now.
+          ...(next === 'ACTIVE' && !before.admissionNumber && (await this.nextNumber(tx, schoolId, (before.registeredOn ?? await schoolDate(tx, schoolId)).getUTCFullYear()))),
         },
       });
       await this.s.record(tx, 'STUDENT_CHANGED', schoolId, actorUserId, {

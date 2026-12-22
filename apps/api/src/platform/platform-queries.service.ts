@@ -34,9 +34,12 @@ export class PlatformQueries {
   ) {}
 
   /** Every school with its administrator, for the platform's front page, with the counts above it. */
-  async schools({ q, page }: { q?: string; page: number }) {
+  async schools({ q, status, page }: { q?: string; status?: SchoolStatus; page: number }) {
     const pageSize = 25;
-    const where: Prisma.SchoolWhereInput = q ? { OR: [{ name: { contains: q, mode: 'insensitive' } }, { slug: { contains: q.toLowerCase() } }] } : {};
+    const where: Prisma.SchoolWhereInput = {
+      ...(q ? { OR: [{ name: { contains: q, mode: 'insensitive' as const } }, { slug: { contains: q.toLowerCase() } }] } : {}),
+      ...(status ? { status } : {}),
+    };
     const monthStart = new Date();
     monthStart.setUTCDate(1);
     monthStart.setUTCHours(0, 0, 0, 0);
@@ -102,6 +105,7 @@ export class PlatformQueries {
         and.push({ status: 'APPROVED' });
       }
     }
+    if (query.unapproved) and.push({ status: { not: 'APPROVED' } });
     if (query.country) and.push({ countryCode: query.country });
     if (query.schoolType) and.push({ schoolType: query.schoolType });
     if (query.q) {
@@ -170,7 +174,7 @@ export class PlatformQueries {
         ? this.prisma.school.findUnique({
             where: { id: registration.schoolId },
             select: {
-              id: true, name: true, status: true, statusReason: true, statusChangedAt: true,
+              id: true, name: true, slug: true, status: true, statusReason: true, statusChangedAt: true,
               statusBeforeSuspension: true, primaryAdministratorUserId: true,
             },
           })

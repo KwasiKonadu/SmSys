@@ -59,7 +59,7 @@ export class FeeReportsService {
         SELECT ${ASSIGNMENT_COLUMNS} ${ASSIGNMENT_FROM}
         WHERE ${assignmentWhere(schoolId, { academicYearId: q.academicYearId, unitId: q.unitId, configurationId: q.configurationId, studentId: q.studentId, status: q.status })}
         ORDER BY pe.last_name, pe.first_name, a.id LIMIT ${EXPORT_LIMIT}`;
-      header = ['Admission number', 'Student', 'Academic year', 'Class', 'Fee', 'Currency', 'Assigned', 'Paid', 'Reversed', 'Outstanding', 'Status', 'Assigned on'];
+      header = ['Admission number', 'Student', 'Academic year', 'Class', 'Fee', 'Currency', 'Charged', 'Paid', 'Reversed', 'Outstanding', 'Status', 'Charged on'];
       lines = rows.map(presentAssignment).map((a) => [a.student.admissionNumber, a.student.name, a.academicYear.name, a.unit.name, a.description, a.currency, a.amount, a.paid, a.reversed, a.balance, a.status, a.assignedOn].map(csvCell).join(','));
     } else {
       const rows = await this.s.prisma.feePayment.findMany({

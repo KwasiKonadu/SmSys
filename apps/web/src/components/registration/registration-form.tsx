@@ -146,7 +146,7 @@ export function RegistrationForm({ registration, base }: { registration: Registr
 
       <fieldset className="flex flex-col gap-4" disabled={readOnly}>
         <legend className="mb-1 font-medium">Registration numbers</legend>
-        <p className="text-sm text-foreground/70">
+        <p className="text-sm text-muted-foreground">
           Numbers issued by regulators, for example the Ghana Education Service. They are checked by the
           platform team. Optional: a school without any can leave this empty.
         </p>
@@ -172,7 +172,7 @@ export function RegistrationForm({ registration, base }: { registration: Registr
             </Button>
           </div>
         ))}
-        {errors.identifiers && <p className="text-sm text-red-600">{errors.identifiers}</p>}
+        {errors.identifiers && <p className="text-sm text-destructive">{errors.identifiers}</p>}
         {!readOnly && (
           <div>
             <Button type="button" variant="secondary" onClick={() => setIdentifiers((list) => [...list, { scheme: "gh.ges", value: "" }])}>
@@ -200,7 +200,7 @@ export function RegistrationForm({ registration, base }: { registration: Registr
 
       <fieldset className="grid gap-4 sm:grid-cols-2" disabled={readOnly}>
         <legend className="mb-1 font-medium">Primary school administrator (proposed)</legend>
-        <p className="text-sm text-foreground/70 sm:col-span-2">
+        <p className="text-sm text-muted-foreground sm:col-span-2">
           The person who will manage the school on the platform. The platform team confirms this when
           approving. It can be you.
         </p>

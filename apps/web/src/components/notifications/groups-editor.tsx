@@ -20,7 +20,7 @@ export function GroupsEditor({ schoolId, targets }: { schoolId: string; targets:
     <Section title="Recipient groups" description="Named sets of members that rules can send to.">
       <div className="flex flex-col gap-3 text-sm">
         {error && <Alert tone="error">{error}</Alert>}
-        <ul aria-label="Recipient groups" className="divide-y divide-foreground/10">
+        <ul aria-label="Recipient groups" className="divide-y divide-border">
           {targets.groups.map((g) => (
             <li key={g.id} className="flex items-center justify-between gap-3 py-2">
               <span>{g.name} · {g.userIds.length} member(s)</span>

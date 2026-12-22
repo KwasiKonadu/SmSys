@@ -324,14 +324,9 @@ describe('Staff management', () => {
       await w.admin.client.put(`${w.base}/staff/${two.id}/account`).send({ userId: crypto.randomUUID() }).expect(400);
       await w.admin.client.put(`${w.base}/staff/${two.id}/account`).send({ userId: 'x' }).expect(400);
 
-      // A person with an account in two schools may be staff in both, once in each.
+      // Another school's account cannot be linked here, even for the same person.
       const other = await world('Other School');
-      const shared = await fixtures.user({ email: 'shared@example.test' });
-      await fixtures.schoolMember(shared.id, w.id, READER);
-      await fixtures.schoolMember(shared.id, other.id, READER);
-      const inOther = await makeStaff(other);
-      await w.admin.client.put(`${w.base}/staff/${two.id}/account`).send({ userId: shared.id }).expect(200);
-      await other.admin.client.put(`${other.base}/staff/${inOther.id}/account`).send({ userId: shared.id }).expect(200);
+      await w.admin.client.put(`${w.base}/staff/${two.id}/account`).send({ userId: other.reader.user.id }).expect(400);
     });
 
     it('is enforced by the database: only a member of the same school can be linked, and only once', async () => {

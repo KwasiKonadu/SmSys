@@ -16,7 +16,7 @@ export function PaymentMethodsPanel({ schoolId, methods, canManage }: { schoolId
     <Section title="Payment methods" description="How this school receives money. Payments keep the method's name as it was.">
       <div className="flex flex-col gap-3">
         {error && <Alert tone="error">{error}</Alert>}
-        <ul aria-label="Payment methods" className="divide-y divide-foreground/10 rounded-md border border-foreground/15">
+        <ul aria-label="Payment methods" className="divide-y divide-border panel">
           {methods.map((m) => (
             <li key={m.id} className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
               <span>{m.name}</span>

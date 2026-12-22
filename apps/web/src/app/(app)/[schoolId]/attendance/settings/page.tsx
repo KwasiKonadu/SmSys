@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { Breadcrumb } from "@/components/ui/breadcrumb";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { AttendanceSettingsPanel } from "@/components/attendance/settings-panel";
@@ -11,7 +11,7 @@ export const metadata = { title: "Attendance settings · School Management" };
 
 export default function AttendanceSettingsPage(props: PageProps<"/[schoolId]/attendance/settings">) {
   return (
-    <main className="mx-auto w-full max-w-5xl flex-1 p-8">
+    <main className="page">
       <Suspense fallback={<p className="text-sm">Loading…</p>}><Content params={props.params} /></Suspense>
     </main>
   );
@@ -27,9 +27,9 @@ async function Content({ params }: { params: Promise<{ schoolId: string }> }) {
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <p className="text-sm"><Link className="underline" href={`/${schoolId}/attendance`}>← Attendance</Link></p>
-        <h1 className="mt-1 text-2xl font-semibold">Attendance settings</h1>
-        <p className="mt-1 text-sm text-foreground/70">Changes apply from now on. Attendance already recorded keeps the status name and rule it was marked with.</p>
+        <Breadcrumb items={[{ label: "Attendance", href: `/${schoolId}/attendance` }, { label: "Attendance settings" }]} />
+        <h1 className="mt-2 page-title">Attendance settings</h1>
+        <p className="mt-1 text-sm text-muted-foreground">Changes apply from now on. Attendance already recorded keeps the status name and rule it was marked with.</p>
       </div>
       <AttendanceSettingsPanel schoolId={schoolId} settings={settings.data} canManage={can.has("school.attendance.configuration.manage")} />
     </div>

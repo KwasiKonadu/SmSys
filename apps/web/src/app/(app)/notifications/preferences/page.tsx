@@ -1,3 +1,4 @@
+import { Breadcrumb } from "@/components/ui/breadcrumb";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
@@ -11,7 +12,7 @@ export const metadata = { title: "Notification preferences · School Management"
 
 export default function PreferencesPage(props: PageProps<"/notifications/preferences">) {
   return (
-    <main className="mx-auto w-full max-w-3xl flex-1 p-8">
+    <main className="page">
       <Suspense fallback={<p className="text-sm">Loading…</p>}><Content search={props.searchParams} /></Suspense>
     </main>
   );
@@ -30,8 +31,8 @@ async function Content({ search }: { search: Promise<Record<string, string | str
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <h1 className="text-2xl font-semibold">Notification preferences</h1>
-        <p className="mt-1 text-sm"><Link className="underline" href="/notifications">Back to notifications</Link></p>
+        <Breadcrumb items={[{ label: "Notifications", href: "/notifications" }, { label: "Preferences" }]} />
+        <h1 className="mt-2 page-title">Notification preferences</h1>
       </div>
       {schools.length > 1 && (
         <nav aria-label="Schools" className="flex flex-wrap gap-4 text-sm">

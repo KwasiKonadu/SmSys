@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { type FormEvent, useState } from "react";
 import { Moment } from "@/components/moment";
+import { SchoolUrl } from "@/components/platform/school-url";
 import { useMutation } from "@/components/school/use-mutation";
 import { Button } from "@/components/ui/button";
 import { Alert, Section } from "@/components/ui/section";
@@ -14,7 +15,7 @@ export interface Transfer {
   expiresAt: string;
 }
 
-export function AccountPanel({ email, verified, transfers }: { email: string; verified: boolean; transfers: Transfer[] }) {
+export function AccountPanel({ email, verified, transfers, school }: { email: string; verified: boolean; transfers: Transfer[]; school?: { name: string; slug: string } }) {
   return (
     <div className="flex flex-col gap-6">
       {transfers.length > 0 && (
@@ -27,11 +28,15 @@ export function AccountPanel({ email, verified, transfers }: { email: string; ve
         </Section>
       )}
       <Verification email={email} verified={verified} />
+      {school && (
+        <Section title="Your sign-in page" description={`This account belongs to ${school.name}. Sign in at this address.`}>
+          <SchoolUrl slug={school.slug} />
+        </Section>
+      )}
       <ChangeEmail />
       <Section title="Password" description="A link to choose a new one is sent to your email address.">
         {/* A full page load: a client-side move keeps this form in the page, with the same field IDs. */}
-        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-        <a href="/forgot-password" className="text-sm underline">
+        <a href={school ? `/forgot-password?school=${school.slug}` : "/forgot-password"} className="text-sm link">
           Change my password
         </a>
       </Section>

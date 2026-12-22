@@ -99,7 +99,7 @@ describe('Foundation journey across modules', () => {
   });
 
   it('C: makes the teacher a member of staff, links the account and assigns a class', async () => {
-    const teacher = await prisma.user.findUniqueOrThrow({ where: { email: 'teacher@school.test' } });
+    const teacher = await prisma.user.findFirstOrThrow({ where: { email: 'teacher@school.test' } });
     const staff = await ok<{ id: string }>(state.admin.post(`${state.base}/staff`).send({ firstName: 'Kwame', lastName: 'Teacher', staffNumber: 'T1' }));
     state.staffId = staff.id;
     const department = await ok<{ id: string }>(state.admin.post(`${state.base}/staff-departments`).send({ name: 'Basic' }));
@@ -118,7 +118,7 @@ describe('Foundation journey across modules', () => {
   it('D: charges a fee, takes a payment, reverses and replaces it, and keeps every record', async () => {
     const fees = `${state.base}/fees`;
     await ok(state.bursar.post(`${fees}/configurations`).send({ academicYearId: state.yearId, name: 'Tuition', amount: '1000.00', unitIds: [state.unitId] }));
-    state.assignmentId = (await ok<{ id: string }>(state.bursar.post(`${fees}/enrollments/${state.enrollmentId}/assign`).send({}))).id;
+    state.assignmentId = (await ok<{ enrollments: { fee: { id: string } }[] }>(state.bursar.get(`${fees}/students/${state.studentId}`))).enrollments[0].fee.id;
     const methodId = (await ok<{ items: { id: string; name: string }[] }>(state.bursar.get(`${fees}/payment-methods`))).items.find((m) => m.name === 'Cash')!.id;
     const pay = (body: object) => state.bursar.post(`${fees}/assignments/${state.assignmentId}/payments`).send({ amount: '400.00', methodId, ...body });
     interface Assignment { paid: string; balance: string; payments: { id: string; replaces: { paymentId: string; receiptNumber: string } | null; replacedBy: { paymentId: string } | null; reversal: object | null }[] }
@@ -208,7 +208,7 @@ describe('Foundation journey across modules', () => {
     expect(JSON.stringify(await prisma.auditEvent.findMany())).not.toContain(PASSWORD);
   });
 
-  it('keeps one school’s members and invitations out of another’s reach, and lets an existing account accept', async () => {
+  it('keeps one school’s members and invitations out of another’s reach, and gives a person from another school a separate account', async () => {
     const fixtures = new Fixtures(prisma);
     const other = await fixtures.school('Other School');
     const user = await fixtures.user({ email: 'other-head@school.test', fullName: 'Other Head' });
@@ -222,10 +222,11 @@ describe('Foundation journey across modules', () => {
     const pending = await ok<{ items: { id: string; email: string }[] }>(state.admin.get(`${state.base}/member-invitations`));
     expect(pending.items.map((i) => i.email)).toEqual([user.email]);
     await otherAdmin.delete(`/schools/${other.id}/member-invitations/${pending.items[0].id}`).expect(404);
-    await as(app).post('/invitations/activate').send({ token: made.invitationToken, password: PASSWORD }).expect(409);
     await state.bursar.post('/invitations/accept').send({ token: made.invitationToken }).expect(404);
-    await ok(otherAdmin.post('/invitations/accept').send({ token: made.invitationToken }));
-    await otherAdmin.get(`${state.base}/fees/payments`).expect(200);
-    await otherAdmin.get(`${state.base}/staff`).expect(403);
+    // Their account at the other school does not follow them here; a new one is made for this school.
+    await otherAdmin.post('/invitations/accept').send({ token: made.invitationToken }).expect(404);
+    await ok(as(app).post('/invitations/activate').send({ token: made.invitationToken, password: 'Bursar-At-This-School-9!' }));
+    await otherAdmin.get(`${state.base}/fees/payments`).expect(404);
+    expect(await prisma.user.count({ where: { email: user.email } })).toBe(2);
   });
 });

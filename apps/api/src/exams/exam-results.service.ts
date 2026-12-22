@@ -24,9 +24,11 @@ function canonical(value: unknown): string {
 export class ExamResultsService {
   constructor(private readonly s: ExamSupport) {}
 
-  private async batchExam(tx: Tx, schoolId: string, scope: Scope, examId: string, subjectId: string, unitId: string) {
+  /** The subject's teacher works the sheet (calculate, send for review); the class teacher oversees it (approve, finalize, send back). */
+  private async batchExam(tx: Tx, schoolId: string, scope: Scope, examId: string, subjectId: string, unitId: string, role: 'work' | 'oversee' = 'work') {
     const exam = (await this.s.loadExam(tx, schoolId, examId)) as ExamFacts & { name: string };
-    if (!(await this.s.canWork(tx, schoolId, scope, exam, unitId, subjectId))) throw notFound('Sheet');
+    const allowed = role === 'work' ? await this.s.canWork(tx, schoolId, scope, exam, unitId, subjectId) : await this.s.canOversee(tx, schoolId, scope, exam, unitId);
+    if (!allowed) throw notFound('Sheet');
     if (exam.status === 'DRAFT') throw conflict('EXAM_NOT_ACTIVE', 'Activate the examination first');
     return exam;
   }
@@ -91,7 +93,7 @@ export class ExamResultsService {
   /** The results of one class and subject, with the problems that stop them moving forward. */
   async batch(schoolId: string, scope: Scope, examId: string, subjectId: string, unitId: string) {
     const exam = (await this.s.loadExam(this.s.prisma, schoolId, examId)) as ExamFacts & { name: string };
-    if (!(await this.s.canWork(this.s.prisma, schoolId, scope, exam, unitId, subjectId))) throw notFound('Sheet');
+    if (!(await this.s.canSee(this.s.prisma, schoolId, scope, exam, unitId, subjectId))) throw notFound('Sheet');
     const eligible = (await this.s.eligible(this.s.prisma, schoolId, exam)).filter((e) => e.unitId === unitId);
     const rows = await this.s.prisma.examResult.findMany({
       where: { schoolId, examinationId: examId, subjectId, unitId },
@@ -130,7 +132,7 @@ export class ExamResultsService {
     const from = { review: 'CALCULATED', approve: 'UNDER_REVIEW', finalize: 'APPROVED' } as const;
     const auditType = { review: 'EXAM_RESULTS_REVIEWED', approve: 'EXAM_RESULTS_APPROVED', finalize: 'EXAM_RESULTS_FINALIZED' } as const;
     await this.s.write(schoolId, async (tx) => {
-      const exam = await this.batchExam(tx, schoolId, scope, examId, subjectId, unitId);
+      const exam = await this.batchExam(tx, schoolId, scope, examId, subjectId, unitId, step === 'review' ? 'work' : 'oversee');
       const eligible = (await this.s.eligible(tx, schoolId, exam)).filter((e) => e.unitId === unitId);
       const rows = await tx.examResult.findMany({ where: { schoolId, examinationId: examId, subjectId, unitId } });
       const open = rows.filter((r) => r.status !== 'FINALIZED');
@@ -235,7 +237,7 @@ export class ExamResultsService {
   async sendBack(school: SchoolContext, scope: Scope, examId: string, subjectId: string, unitId: string, reason: string) {
     const schoolId = school.schoolId;
     await this.s.write(schoolId, async (tx) => {
-      await this.batchExam(tx, schoolId, scope, examId, subjectId, unitId);
+      await this.batchExam(tx, schoolId, scope, examId, subjectId, unitId, 'oversee');
       const rows = await tx.examResult.findMany({ where: { schoolId, examinationId: examId, subjectId, unitId, status: { in: ['UNDER_REVIEW', 'APPROVED'] } }, select: { id: true } });
       if (rows.length === 0) throw conflict('NOTHING_TO_RETURN', 'No result is under review or approved');
       await tx.examResult.updateMany({ where: { id: { in: rows.map((r) => r.id) } }, data: { status: 'CALCULATED', reviewedByUserId: null, reviewedAt: null, approvedByUserId: null, approvedAt: null } });
@@ -254,7 +256,7 @@ export class ExamResultsService {
       const r = await tx.examResult.findFirst({ where: { id: resultId, schoolId } });
       if (!r) throw notFound('Result');
       const exam = (await this.s.loadExam(tx, schoolId, r.examinationId)) as ExamFacts & { name: string };
-      if (!(await this.s.canWork(tx, schoolId, scope, exam, r.unitId, r.subjectId))) throw notFound('Result');
+      if (!(await this.s.canOversee(tx, schoolId, scope, exam, r.unitId))) throw notFound('Result');
       if (r.status !== 'FINALIZED') throw conflict('RESULT_NOT_FINALIZED', 'Only a finalized result is corrected; change the scores directly before that');
       const components = await this.s.componentsFor(tx, schoolId, r.examinationId, r.subjectId);
       const component = components.find((c) => c.id === input.componentId);
@@ -403,8 +405,12 @@ export class ExamResultsService {
         }
         if (allFinal) shown.status = 'FINALIZED';
       }
+      // Position among the classmates whose overall result is recorded for this examination; equal totals share a place.
+      const position = recorded
+        ? { rank: 1 + (await this.s.prisma.examOverallResult.count({ where: { schoolId, examinationId: first.examinationId, unitId: recorded.unitId, total: { gt: recorded.total } } })), of: await this.s.prisma.examOverallResult.count({ where: { schoolId, examinationId: first.examinationId, unitId: recorded.unitId } }) }
+        : null;
       overall.push({
-        examinationId: first.examinationId, examination: first.examination.name, academicYear: first.examination.academicYear.name, unit: first.unit.name,
+        position, examinationId: first.examinationId, examination: first.examination.name, academicYear: first.examination.academicYear.name, unit: first.unit.name,
         subjects: subjects.length, complete: complete || !!recorded, missingSubjects: complete || recorded ? 0 : needed, total: shown.total, grade: shown.grade, gradeDescription: shown.description, gradePoints: shown.points,
         remark: shown.remark, gradingVersion: shown.version, gradingBasis: basis, correctionCount: shown.corrections, status: shown.status,
       });

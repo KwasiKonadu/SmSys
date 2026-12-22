@@ -37,16 +37,16 @@ export function YearsPanel({ schoolId, data, canManage }: { schoolId: string; da
   return (
     <div className="flex flex-col gap-5">
       {data.years.length === 0 ? (
-        <p className="text-sm text-foreground/70">No academic years yet. Add the first one to begin.</p>
+        <p className="text-sm text-muted-foreground">No academic years yet. Add the first one to begin.</p>
       ) : (
-        <ul className="divide-y divide-foreground/10 rounded-md border border-foreground/15" aria-label="Academic years">
+        <ul className="divide-y divide-border panel" aria-label="Academic years">
           {data.years.map((year) => (
             <li key={year.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
               <div>
-                <Link href={`/${schoolId}/academic-years/${year.id}`} className="font-medium underline">
+                <Link href={`/${schoolId}/academic-years/${year.id}`} className="font-medium link">
                   {year.name}
                 </Link>
-                <p className="text-sm text-foreground/70">
+                <p className="text-sm text-muted-foreground">
                   {dateOnly(year.startDate)} to {dateOnly(year.endDate)}
                   {data.settings.usesAcademicPeriods && ` · ${year.periodCount} ${year.periodCount === 1 ? "period" : "periods"}`}
                 </p>
@@ -59,7 +59,7 @@ export function YearsPanel({ schoolId, data, canManage }: { schoolId: string; da
 
       {canManage &&
         (open ? (
-          <form onSubmit={create} className="flex flex-col gap-4 rounded-md border border-foreground/15 p-4" noValidate aria-label="New academic year">
+          <form onSubmit={create} className="flex flex-col gap-4 panel p-4" noValidate aria-label="New academic year">
             <h3 className="font-medium">New academic year</h3>
             {error && <Alert tone="error">{error}</Alert>}
             <div className="grid gap-4 sm:grid-cols-3">

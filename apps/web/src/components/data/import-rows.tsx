@@ -23,9 +23,9 @@ const OUTCOMES: Record<string, [string, "good" | "info" | "warn" | "bad" | "neut
 };
 
 export function ImportRows({ schoolId, importId, rows, editable }: { schoolId: string; importId: string; rows: ImportRow[]; editable: boolean }) {
-  if (rows.length === 0) return <p className="text-sm text-foreground/70">No rows to show.</p>;
+  if (rows.length === 0) return <p className="text-sm text-muted-foreground">No rows to show.</p>;
   return (
-    <ul aria-label="Rows" className="divide-y divide-foreground/10 rounded-lg border border-foreground/15">
+    <ul aria-label="Rows" className="divide-y divide-border panel">
       {rows.map((row) => <Row key={row.number} url={`/schools/${schoolId}/imports/${importId}/rows/${row.number}`} row={row} editable={editable} />)}
     </ul>
   );
@@ -45,7 +45,7 @@ function Row({ url, row, editable }: { url: string; row: ImportRow; editable: bo
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-medium">Line {row.number}</span>
         <Badge tone={tone}>{label}</Badge>
-        <span className="text-foreground/70">{Object.values(row.values).filter(Boolean).slice(0, 5).join(" · ")}</span>
+        <span className="text-muted-foreground">{Object.values(row.values).filter(Boolean).slice(0, 5).join(" · ")}</span>
       </div>
       {row.messages.map((m) => <p key={m.text}>{m.text}</p>)}
       {error && <Alert tone="error">{error}</Alert>}

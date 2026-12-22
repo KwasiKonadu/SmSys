@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { Breadcrumb } from "@/components/ui/breadcrumb";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { PrintButton } from "@/components/fees/print-button";
@@ -13,7 +13,7 @@ export const metadata = { title: "Receipt · School Management" };
 
 export default function ReceiptPage(props: PageProps<"/[schoolId]/fees/receipts/[receiptId]">) {
   return (
-    <main className="mx-auto w-full max-w-2xl flex-1 p-8 print:max-w-none print:p-0">
+    <main className="page print:p-0">
       <Suspense fallback={<p className="text-sm">Loading…</p>}><Content params={props.params} /></Suspense>
     </main>
   );
@@ -28,25 +28,25 @@ async function Content({ params }: { params: Promise<{ schoolId: string; receipt
   if (result.status !== "ok") notFound();
   const r = result.data;
   const row = (label: string, value: React.ReactNode) => (
-    <div className="flex justify-between gap-4 border-b border-foreground/10 py-2 text-sm"><dt className="text-foreground/70">{label}</dt><dd className="text-right font-medium">{value}</dd></div>
+    <div className="flex justify-between gap-4 border-b border-border py-2 text-sm"><dt className="text-muted-foreground">{label}</dt><dd className="text-right font-medium">{value}</dd></div>
   );
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between print:hidden">
-        <Link className="underline text-sm" href={`/${schoolId}/fees/payments`}>← Payments</Link>
+        <Breadcrumb items={[{ label: "Payments", href: `/${schoolId}/fees/payments` }, { label: "Receipt" }]} />
         <PrintButton />
       </div>
-      <article aria-label={`Receipt ${r.number}`} className="rounded-lg border border-foreground/20 p-6 print:border-0">
-        <header className="mb-4 border-b border-foreground/20 pb-4">
+      <article aria-label={`Receipt ${r.number}`} className="rounded-lg border border-input p-6 print:border-0">
+        <header className="mb-4 border-b border-input pb-4">
           <h1 className="text-xl font-semibold">{r.school.name}</h1>
-          <p className="text-sm text-foreground/70">{[r.school.address, r.school.phone, r.school.email].filter(Boolean).join(" · ")}</p>
+          <p className="text-sm text-muted-foreground">{[r.school.address, r.school.phone, r.school.email].filter(Boolean).join(" · ")}</p>
         </header>
         <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-lg font-semibold">Receipt {r.number}</h2>
           {r.status === "REVERSED" && <strong role="status" className="rounded border border-red-600 px-2 py-0.5 text-sm text-red-700">REVERSED</strong>}
         </div>
         {r.reversal && (
-          <p className="mb-3 rounded bg-red-50 p-3 text-sm text-red-900 dark:bg-red-950 dark:text-red-100">
+          <p className="mb-3 rounded bg-red-50 p-3 text-sm text-red-900">
             This payment was reversed on <Moment value={r.reversal.reversedAt} /> by {r.reversal.reversedBy}. Reason: {r.reversal.reason}. The money is no longer counted as received.
           </p>
         )}

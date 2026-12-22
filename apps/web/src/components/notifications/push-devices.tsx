@@ -34,9 +34,9 @@ export function PushDevices({ devices }: { devices: Devices }) {
     <Section title="Push notifications" description="Devices that may show your notifications.">
       <div className="flex flex-col gap-3 text-sm">
         {error && <Alert tone="error">{error}</Alert>}
-        {!devices.available && <p className="text-foreground/70">Push notifications are not set up on this system.</p>}
-        {devices.items.length === 0 ? <p className="text-foreground/70">No devices registered.</p> : (
-          <ul aria-label="Devices" className="divide-y divide-foreground/10">
+        {!devices.available && <p className="text-muted-foreground">Push notifications are not set up on this system.</p>}
+        {devices.items.length === 0 ? <p className="text-muted-foreground">No devices registered.</p> : (
+          <ul aria-label="Devices" className="divide-y divide-border">
             {devices.items.map((d) => (
               <li key={d.id} className="flex items-center justify-between gap-3 py-2">
                 <span>{d.label ?? "A browser"} · added {formatDate(d.createdAt)}</span>

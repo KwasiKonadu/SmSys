@@ -54,12 +54,12 @@ describe('Examinations, grading and results', () => {
     for (const key of EXAM_PERMISSIONS) narrow[key] = await person(key.replace(/\W/g, ''), ['school.profile.read', key]);
     return {
       id: school.id, base: `/schools/${school.id}`, admin: await person('admin', ALL_SCHOOL), reader: await person('reader', READER), bare: await person('bare', ['school.profile.read']), narrow,
-      teacher: await person('teacher', TEACHER), officer: await person('officer', [...TEACHER, 'school.exams.scope.all']),
+      teacher: await person('teacher', TEACHER), classTeacher: await person('classteacher', [...TEACHER, 'school.exams.results.approve', 'school.exams.results.finalize', 'school.exams.results.correct']), officer: await person('officer', [...TEACHER, 'school.exams.scope.all']),
       approver: await person('approver', ['school.profile.read', 'school.exams.read', 'school.exams.results.approve', 'school.exams.results.finalize', 'school.exams.results.correct', 'school.exams.scope.all', 'school.exams.history.read']),
     };
   }
   type World = Awaited<ReturnType<typeof world>>;
-  type Who = 'admin' | 'teacher' | 'officer' | 'approver';
+  type Who = 'admin' | 'teacher' | 'classTeacher' | 'officer' | 'approver';
 
   const events = (schoolId: string, type: string) => prisma.auditEvent.findMany({ where: { schoolId, type: type as never }, orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }] });
   const meta = (e: { metadata: unknown }) => e.metadata as Record<string, unknown>;
@@ -590,6 +590,37 @@ describe('Examinations, grading and results', () => {
       await w.teacher.client.get(`${w.base}/exams/reports/results`).expect(200).then((r) => expect(r.body.items).toEqual([]));
       expect((await w.officer.client.get(`${w.base}/exams/examinations/${e.id}/sheets`).expect(200)).body.items).toHaveLength(4);
       await w.teacher.client.post(`${w.base}/exams/examinations`).send({ academicYearId: x.year.id, name: 'Nope', unitIds: [] }).expect(403);
+    });
+
+    it('lets the subject teacher enter and send for review, and only the class teacher approve and finalize their class', async () => {
+      const w = await world();
+      const x = await setup(w);
+      const e = await exam(w, x);
+      const { assign } = await teacherOf(w, x); // the teacher takes Mathematics
+      await assign().expect(201);
+      await scored(w, x, e);
+      await step(w, e, x, 'calculate').expect(200);
+      await step(w, e, x, 'review', x.maths, x.a, 'teacher').expect(200);
+      // Teaching the subject does not let them approve their own work, even with the permission.
+      await step(w, e, x, 'approve', x.maths, x.a, 'classTeacher').expect(404); // not yet the class teacher
+      const staff = (await w.admin.client.post(`${w.base}/staff`).send({ firstName: 'Kojo', lastName: 'Class' }).expect(201)).body;
+      await w.admin.client.put(`${w.base}/staff/${staff.id}/account`).send({ userId: w.classTeacher.user.id }).expect(200);
+      await prisma.teachingAssignment.create({ data: { schoolId: w.id, staffId: staff.id, academicYearId: x.year.id, unitId: x.a.id, offeringId: null, startedOn: new Date('2026-09-01T00:00:00Z') } });
+      // The class teacher sees every subject of their class and none of another class.
+      const own = (await w.classTeacher.client.get(`${w.base}/exams/examinations/${e.id}/sheets`).expect(200)).body.items as { unit: { name: string } }[];
+      expect(own.length).toBeGreaterThan(0);
+      expect(new Set(own.map((s) => s.unit.name))).toEqual(new Set(['1A']));
+      await step(w, e, x, 'approve', x.maths, x.b, 'classTeacher').expect(404);
+      await step(w, e, x, 'approve', x.maths, x.a, 'classTeacher').expect(200);
+      await step(w, e, x, 'finalize', x.maths, x.a, 'classTeacher').expect(200);
+      // They oversee but do not enter scores for a subject they do not teach.
+      await put(w, e, x, entries(ids(e), [[x.kidsA[0].enrollmentId, 1, 1]]), x.maths, x.a, 'classTeacher').expect(404);
+      // The subject teacher cannot approve, finalize or send back.
+      const second = await exam(w, x, { name: 'Second', copyComponentsFrom: e.id });
+      await scored(w, x, second);
+      await step(w, second, x, 'calculate').expect(200);
+      await step(w, second, x, 'review', x.maths, x.a, 'teacher').expect(200);
+      await step(w, second, x, 'approve', x.maths, x.a, 'teacher').expect(403); // lacks the permission
     });
 
     it('does not count assignments that had not started, had ended, or belong to inactive staff', async () => {

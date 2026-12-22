@@ -2,10 +2,9 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { AutoRefresh } from "@/components/data/auto-refresh";
-import { DataNav } from "@/components/data/data-nav";
 import { MOVING, STATUS_LABELS, statusTone, type ImportTypeInfo, type ImportView, type Paged } from "@/components/data/types";
 import { UploadForm } from "@/components/data/upload-form";
-import { Pager } from "@/components/notifications/pager";
+import { Pager } from "@/components/ui/pager";
 import { Badge } from "@/components/ui/badge";
 import { Alert, Section } from "@/components/ui/section";
 import { schoolPermissions } from "@/lib/school";
@@ -16,7 +15,7 @@ export const metadata = { title: "Import and export · School Management" };
 
 export default function DataPage(props: PageProps<"/[schoolId]/data">) {
   return (
-    <main className="mx-auto w-full max-w-3xl flex-1 p-8">
+    <main className="page">
       <Suspense fallback={<p className="text-sm">Loading…</p>}><Content params={props.params} search={props.searchParams} /></Suspense>
     </main>
   );
@@ -41,8 +40,7 @@ async function Content({ params, search }: { params: Promise<{ schoolId: string 
 
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-2xl font-semibold">Import and export</h1>
-      <DataNav schoolId={schoolId} can={can} />
+      <h1 className="page-title">Import and export</h1>
       {can.has("school.imports.manage") && (
         <Section title="New import" description="Bring in records from a spreadsheet.">
           {allowed.length ? <UploadForm schoolId={schoolId} types={allowed} limits={limits.data} /> : <p className="text-sm">Your role cannot write any of the records that can be imported.</p>}
@@ -50,20 +48,20 @@ async function Content({ params, search }: { params: Promise<{ schoolId: string 
       )}
       <Section title="Import history">
         <AutoRefresh active={list.data.items.some((i) => MOVING.includes(i.status))} />
-        {list.data.items.length === 0 ? <p className="text-sm text-foreground/70">Nothing has been imported yet.</p> : (
-          <ul aria-label="Imports" className="divide-y divide-foreground/10 text-sm">
+        {list.data.items.length === 0 ? <p className="text-sm text-muted-foreground">Nothing has been imported yet.</p> : (
+          <ul aria-label="Imports" className="divide-y divide-border text-sm">
             {list.data.items.map((i) => (
               <li key={i.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                 <div>
-                  <Link className="font-medium underline" href={`/${schoolId}/data/imports/${i.id}`}>{i.fileName}</Link>
-                  <p className="text-foreground/70">{i.label} · {i.totalRows} rows · {i.uploadedBy} · <Moment value={i.uploadedAt} /></p>
+                  <Link className="font-medium link" href={`/${schoolId}/data/imports/${i.id}`}>{i.fileName}</Link>
+                  <p className="text-muted-foreground">{i.label} · {i.totalRows} rows · {i.uploadedBy} · <Moment value={i.uploadedAt} /></p>
                 </div>
                 <Badge tone={statusTone(i.status)}>{STATUS_LABELS[i.status]}</Badge>
               </li>
             ))}
           </ul>
         )}
-        <Pager page={list.data.page} pageSize={list.data.pageSize} total={list.data.total} href={(p) => `/${schoolId}/data?page=${p}`} />
+        {list.data.total > list.data.pageSize && <Pager page={list.data.page} pageSize={list.data.pageSize} total={list.data.total} href={(p) => `/${schoolId}/data?page=${p}`} />}
       </Section>
     </div>
   );

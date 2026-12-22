@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { Breadcrumb } from "@/components/ui/breadcrumb";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { DepartmentMembers } from "@/components/staff/departments-manager";
@@ -21,7 +21,7 @@ interface Department {
 
 export default function DepartmentPage(props: PageProps<"/[schoolId]/departments/[departmentId]">) {
   return (
-    <main className="mx-auto w-full max-w-3xl flex-1 p-8">
+    <main className="page">
       <Suspense fallback={<p className="text-sm">Loading…</p>}>
         <Content params={props.params} />
       </Suspense>
@@ -42,12 +42,12 @@ async function Content({ params }: { params: Promise<{ schoolId: string; departm
   const d = result.data;
   return (
     <div className="flex flex-col gap-6">
-      <p className="text-sm"><Link className="underline" href={`/${schoolId}/departments`}>← Departments</Link></p>
+      <Breadcrumb items={[{ label: "Departments", href: `/${schoolId}/departments` }, { label: d.name }]} />
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl font-semibold">{d.name}</h1>
+        <h1 className="page-title">{d.name}</h1>
         {d.status === "INACTIVE" && <Badge tone="warn">Inactive</Badge>}
       </div>
-      {d.description && <p className="-mt-3 text-sm text-foreground/70">{d.description}</p>}
+      {d.description && <p className="-mt-3 text-sm text-muted-foreground">{d.description}</p>}
       <DepartmentMembers
         schoolId={schoolId}
         department={d}

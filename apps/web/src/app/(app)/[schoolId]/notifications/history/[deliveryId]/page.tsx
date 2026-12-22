@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { Breadcrumb } from "@/components/ui/breadcrumb";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { DeliveryActions } from "@/components/notifications/delivery-actions";
@@ -13,7 +13,7 @@ export const metadata = { title: "Delivery · School Management" };
 
 export default function DeliveryPage(props: PageProps<"/[schoolId]/notifications/history/[deliveryId]">) {
   return (
-    <main className="mx-auto w-full max-w-3xl flex-1 p-8">
+    <main className="page">
       <Suspense fallback={<p className="text-sm">Loading…</p>}><Content params={props.params} /></Suspense>
     </main>
   );
@@ -38,23 +38,24 @@ async function Content({ params }: { params: Promise<{ schoolId: string; deliver
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <h1 className="text-2xl font-semibold">{d.eventLabel}</h1>
-        <p className="mt-1 flex items-center gap-3 text-sm"><Badge tone={statusTone(d.status)}>{STATUS_LABELS[d.status]}</Badge><Link className="underline" href={`/${schoolId}/notifications/history`}>Back to history</Link></p>
+        <Breadcrumb items={[{ label: "Delivery history", href: `/${schoolId}/notifications/history` }, { label: d.eventLabel }]} />
+        <h1 className="mt-2 page-title">{d.eventLabel}</h1>
+        <p className="mt-1 flex items-center gap-3 text-sm"><Badge tone={statusTone(d.status)}>{STATUS_LABELS[d.status]}</Badge></p>
       </div>
       {can.has("school.notifications.retry") && <DeliveryActions schoolId={schoolId} id={d.id} retryable={d.retryable} cancellable={d.cancellable} />}
       <Section title="Details">
         <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-[max-content_1fr]">
-          {facts.filter(([, v]) => v).map(([k, v]) => <div key={k} className="contents"><dt className="text-foreground/70">{k}</dt><dd>{v}</dd></div>)}
+          {facts.filter(([, v]) => v).map(([k, v]) => <div key={k} className="contents"><dt className="text-muted-foreground">{k}</dt><dd>{v}</dd></div>)}
         </dl>
       </Section>
       <Section title="Message">
-        {!d.content ? <p className="text-sm text-foreground/70">You may not read the records this message came from, so its text is hidden.</p> : (
+        {!d.content ? <p className="text-sm text-muted-foreground">You may not read the records this message came from, so its text is hidden.</p> : (
           <div className="text-sm"><p className="font-medium">{d.content.subject}</p><p className="whitespace-pre-line">{d.content.body ?? "The text is no longer kept."}</p></div>
         )}
       </Section>
       <Section title="Attempts">
-        {d.history.length === 0 ? <p className="text-sm text-foreground/70">No attempt has been made.</p> : (
-          <ol aria-label="Attempts" className="divide-y divide-foreground/10 text-sm">
+        {d.history.length === 0 ? <p className="text-sm text-muted-foreground">No attempt has been made.</p> : (
+          <ol aria-label="Attempts" className="divide-y divide-border text-sm">
             {d.history.map((a, i) => <li key={i} className="py-2">Attempt {i + 1} · <Moment value={a.finishedAt} /> · {a.outcome.toLowerCase().replaceAll("_", " ")}{a.failureCategory && ` · ${REASON_LABELS[a.failureCategory] ?? a.failureCategory}`}{a.detail && ` (${a.detail})`}</li>)}
           </ol>
         )}

@@ -74,10 +74,10 @@ describe('Student fees', () => {
     const e = (await w.admin.client.post(`${w.base}/students/${s.id}/enrollments`).send({ academicYearId: x.year.id, unitId }).expect(201)).body as { id: string };
     return { studentId: s.id, enrollmentId: e.id, n };
   }
-  /** An enrolled student whose fee is assigned. */
+  /** An enrolled student, who is charged the class's fee by enrolling. */
   async function billed(w: World, x: Setup, unitId = x.g1.id) {
     const e = await enrolled(w, x, unitId);
-    const a = (await w.admin.client.post(`${w.base}/fees/enrollments/${e.enrollmentId}/assign`).send({}).expect(201)).body as { id: string };
+    const a = await prisma.feeAssignment.findFirstOrThrow({ where: { enrollmentId: e.enrollmentId, supersededAt: null } });
     return { ...e, assignmentId: a.id };
   }
   const pay = (w: World, x: Setup, assignmentId: string, amount: string | number, body: Record<string, unknown> = {}) =>
@@ -89,7 +89,7 @@ describe('Student fees', () => {
     it('defines annual fees for school-chosen class groups, in the school currency, with exact decimals', async () => {
       const w = await world();
       const x = await setup(w);
-      expect(x.lower).toMatchObject({ name: 'Lower school', amount: '1500.00', currency: 'GHS', status: 'ACTIVE', locked: false, assignmentCount: 0, academicYear: { id: x.year.id } });
+      expect(x.lower).toMatchObject({ name: 'Lower school', amount: '1500.00', currency: 'GHS', status: 'ACTIVE', assignmentCount: 0, academicYear: { id: x.year.id } });
       expect(x.lower.units.map((u: { name: string }) => u.name)).toEqual(['Grade 1', 'Grade 2']);
       expect(x.upper.amount).toBe('2500.50');
       const listed = (await w.admin.client.get(`${w.base}/fees/configurations`).query({ academicYearId: x.year.id }).expect(200)).body.items;
@@ -124,24 +124,21 @@ describe('Student fees', () => {
       expect(await prisma.feeConfiguration.count({ where: { schoolId: w.id } })).toBe(2);
     });
 
-    it('edits an unassigned fee freely, and fixes the amount and classes once it has been assigned', async () => {
+    it('passes a changed amount or class list on to students who have paid nothing, and leaves those who have', async () => {
       const w = await world();
       const x = await setup(w);
-      const edited = (await w.admin.client.patch(`${w.base}/fees/configurations/${x.lower.id}`).send({ amount: '1800', unitIds: [x.g1.id, x.g2.id, x.g4.id], expectedUpdatedAt: x.lower.updatedAt }).expect(200)).body;
+      const unpaid = await billed(w, x, x.g1.id);
+      const paid = await billed(w, x, x.g1.id);
+      await pay(w, x, paid.assignmentId, 100).expect(201);
+      const fourth = await enrolled(w, x, x.g4.id);
+      const edited = (await w.admin.client.patch(`${w.base}/fees/configurations/${x.lower.id}`).send({ amount: '1800', unitIds: [x.g1.id, x.g4.id], expectedUpdatedAt: x.lower.updatedAt }).expect(200)).body;
       expect(edited.amount).toBe('1800.00');
-      expect(edited.units).toHaveLength(3);
       expect((await w.admin.client.patch(`${w.base}/fees/configurations/${x.lower.id}`).send({ name: 'x', expectedUpdatedAt: x.lower.updatedAt }).expect(409)).body.code).toBe('STALE_UPDATE');
-
-      const s = await billed(w, x, x.g1.id);
-      const locked = await w.admin.client.patch(`${w.base}/fees/configurations/${x.lower.id}`).send({ amount: '1' }).expect(409);
-      expect(locked.body.code).toBe('FEE_CONFIGURATION_ASSIGNED');
-      await w.admin.client.patch(`${w.base}/fees/configurations/${x.lower.id}`).send({ unitIds: [x.g1.id] }).expect(409);
-      const renamed = (await w.admin.client.patch(`${w.base}/fees/configurations/${x.lower.id}`).send({ name: 'Junior school', description: 'Years 1 to 2' }).expect(200)).body;
-      expect(renamed).toMatchObject({ name: 'Junior school', amount: '1800.00', locked: true, assignmentCount: 1 });
-      // The fee that was given keeps what it was given.
-      expect(await assignment(w, s.assignmentId)).toMatchObject({ description: 'Lower school', amount: '1800.00' });
-      expect(await prisma.feeConfiguration.findFirstOrThrow({ where: { id: x.lower.id } })).toMatchObject({ name: 'Junior school' });
-      expect((await events(w.id, 'FEE_CONFIGURATION_CHANGED')).map((e) => meta(e).action)).toEqual(['created', 'created', 'updated', 'updated']);
+      const current = async (enrollmentId: string) => (await prisma.feeAssignment.findFirstOrThrow({ where: { enrollmentId, supersededAt: null } })).amount.toString();
+      expect(await current(unpaid.enrollmentId)).toBe('1800');
+      expect(await current(fourth.enrollmentId)).toBe('1800');
+      expect(await assignment(w, paid.assignmentId)).toMatchObject({ amount: '1500.00', paid: '100.00', status: 'PARTIALLY_PAID' });
+      expect(await assignment(w, unpaid.assignmentId)).toMatchObject({ status: 'SUPERSEDED', correction: { reason: 'The fee was changed' } });
     });
 
     it('deactivates a fee without touching assigned fees, frees its classes, and refuses a clashing reactivation', async () => {
@@ -151,10 +148,9 @@ describe('Student fees', () => {
       await w.admin.client.patch(`${w.base}/fees/configurations/${x.lower.id}`).send({ status: 'INACTIVE' }).expect(200);
       expect(await assignment(w, s.assignmentId)).toMatchObject({ amount: '1500.00', description: 'Lower school' });
       const later = await enrolled(w, x, x.g2.id);
-      expect((await w.admin.client.post(`${w.base}/fees/enrollments/${later.enrollmentId}/assign`).send({}).expect(409)).body.code).toBe('NO_APPLICABLE_FEE');
+      expect(await prisma.feeAssignment.count({ where: { enrollmentId: later.enrollmentId } })).toBe(0);
       const replacement = (await w.admin.client.post(`${w.base}/fees/configurations`).send({ academicYearId: x.year.id, name: 'Lower school 2', amount: '1600', unitIds: [x.g1.id, x.g2.id] }).expect(201)).body;
       expect((await w.admin.client.patch(`${w.base}/fees/configurations/${x.lower.id}`).send({ status: 'ACTIVE' }).expect(409)).body.code).toBe('FEE_UNIT_CONFLICT');
-      await w.admin.client.post(`${w.base}/fees/enrollments/${later.enrollmentId}/assign`).send({}).expect(201);
       expect((await assignment(w, (await prisma.feeAssignment.findFirstOrThrow({ where: { enrollmentId: later.enrollmentId } })).id)).amount).toBe('1600.00');
       expect(replacement.status).toBe('ACTIVE');
       expect((await events(w.id, 'FEE_CONFIGURATION_CHANGED')).map((e) => meta(e).action)).toContain('deactivated');
@@ -189,24 +185,21 @@ describe('Student fees', () => {
   });
 
   describe('fee assignment', () => {
-    it('gives an enrolment the fee for its class as a snapshot, once, and not before the school asks', async () => {
+    it('charges a class fee to everyone in the class, when they enrol and when the fee is created', async () => {
       const w = await world();
       const x = await setup(w);
       const e = await enrolled(w, x, x.g1.id);
-      expect(await prisma.feeAssignment.count()).toBe(0); // enrolling does not bill
-      const a = (await w.admin.client.post(`${w.base}/fees/enrollments/${e.enrollmentId}/assign`).send({}).expect(201)).body;
-      expect(a).toMatchObject({
-        amount: '1500.00', currency: 'GHS', description: 'Lower school', status: 'UNPAID', balance: '1500.00', paid: '0.00',
-        academicYear: { id: x.year.id, name: '2026/2027' }, unit: { id: x.g1.id, name: 'Grade 1' }, student: { id: e.studentId }, enrollment: { id: e.enrollmentId },
-      });
-      const row = await prisma.feeAssignment.findFirstOrThrow({ where: { id: a.id } });
-      expect(row).toMatchObject({ schoolId: w.id, studentId: e.studentId, enrollmentId: e.enrollmentId, academicYearId: x.year.id, unitId: x.g1.id, feeConfigurationId: x.lower.id, assignedByUserId: w.admin.user.id });
-      expect((await w.admin.client.post(`${w.base}/fees/enrollments/${e.enrollmentId}/assign`).send({}).expect(409)).body.code).toBe('FEE_ALREADY_ASSIGNED');
-      const noFee = await enrolled(w, x, x.g4.id);
-      expect((await w.admin.client.post(`${w.base}/fees/enrollments/${noFee.enrollmentId}/assign`).send({}).expect(409)).body.code).toBe('NO_APPLICABLE_FEE');
+      const early = await enrolled(w, x, x.g4.id); // no fee for Grade 4 yet
+      const row = await prisma.feeAssignment.findFirstOrThrow({ where: { enrollmentId: e.enrollmentId } });
+      expect(row).toMatchObject({ schoolId: w.id, studentId: e.studentId, academicYearId: x.year.id, unitId: x.g1.id, feeConfigurationId: x.lower.id, description: 'Lower school', assignedByUserId: w.admin.user.id });
+      expect(row.amount.toString()).toBe('1500');
       expect(await prisma.feeAssignment.count()).toBe(1);
+      await w.admin.client.post(`${w.base}/fees/configurations`).send({ academicYearId: x.year.id, name: 'Grade 4 fee', amount: '900', unitIds: [x.g4.id] }).expect(201);
+      expect((await prisma.feeAssignment.findFirstOrThrow({ where: { enrollmentId: early.enrollmentId } })).amount.toString()).toBe('900');
+      expect((await w.admin.client.post(`${w.base}/fees/enrollments/${e.enrollmentId}/assign`).send({}).expect(409)).body.code).toBe('FEE_ALREADY_ASSIGNED');
+      expect(await prisma.notificationEvent.count({ where: { type: 'fee.assigned' } })).toBe(2);
       const [event] = await events(w.id, 'FEE_ASSIGNMENT_CHANGED');
-      expect(meta(event)).toMatchObject({ action: 'assigned', assignmentId: a.id, amount: '1500.00', class: 'Grade 1' });
+      expect(meta(event)).toMatchObject({ action: 'assigned', amount: '1500.00', class: 'Grade 1' });
     });
 
     it('is a property of the enrolment: nothing is stored on the student, and later enrolments start without a fee', async () => {
@@ -227,7 +220,17 @@ describe('Student fees', () => {
       expect(view.totals).toEqual([{ currency: 'GHS', assigned: '1500.00', paid: '0.00', balance: '1500.00' }]);
     });
 
-    it('does not change a fee when the student changes class, is renamed, or leaves', async () => {
+    it('moves the fee with the class while nothing is paid', async () => {
+      const w = await world();
+      const x = await setup(w);
+      const s = await billed(w, x, x.g1.id);
+      await w.admin.client.patch(`${w.base}/enrollments/${s.enrollmentId}`).send({ unitId: x.g3.id }).expect(200);
+      const view = (await w.admin.client.get(`${w.base}/fees/students/${s.studentId}`).expect(200)).body;
+      expect(view.enrollments[0].fee).toMatchObject({ description: 'Upper school', amount: '2500.50' });
+      expect(view.totals).toEqual([{ currency: 'GHS', assigned: '2500.50', paid: '0.00', balance: '2500.50' }]);
+    });
+
+    it('does not change a paid fee when the student changes class, is renamed, or leaves', async () => {
       const w = await world();
       const x = await setup(w);
       const s = await billed(w, x, x.g1.id);
@@ -242,69 +245,26 @@ describe('Student fees', () => {
       expect((await prisma.student.findUniqueOrThrow({ where: { id: s.studentId } })).status).toBe('GRADUATED');
     });
 
-    it('previews who would be charged what, flags the rest, and assigns the chosen enrolments together', async () => {
+    it('charges once when enrolments arrive together, and rolls the enrolment back if the charge cannot be recorded', async () => {
       const w = await world();
       const x = await setup(w);
-      const a = await enrolled(w, x, x.g1.id);
-      const b = await enrolled(w, x, x.g2.id);
-      const c = await enrolled(w, x, x.g3.id);
-      const d = await enrolled(w, x, x.g4.id); // no fee configured
-      const billedOne = await billed(w, x, x.g1.id);
-      const preview = (await w.admin.client.get(`${w.base}/fees/assignments/preview`).query({ academicYearId: x.year.id, show: 'all' }).expect(200)).body;
-      const byId = new Map<string, { eligible: boolean; reason: string | null; proposed: { amount: string } | null; assigned: unknown }>(preview.items.map((i: { enrollmentId: string }) => [i.enrollmentId, i]));
-      expect(byId.get(a.enrollmentId)).toMatchObject({ eligible: true, proposed: { amount: '1500.00' } });
-      expect(byId.get(c.enrollmentId)).toMatchObject({ eligible: true, proposed: { amount: '2500.50' } });
-      expect(byId.get(d.enrollmentId)).toMatchObject({ eligible: false, reason: 'No fee is configured for this class' });
-      expect(byId.get(billedOne.enrollmentId)).toMatchObject({ eligible: false, reason: 'Already has a fee' });
-      expect(preview.summary).toMatchObject({ eligible: 3, alreadyAssigned: 1, withoutFee: 1, totals: [{ currency: 'GHS', amount: '5500.50' }] });
-      const unassigned = (await w.admin.client.get(`${w.base}/fees/assignments/preview`).query({ academicYearId: x.year.id }).expect(200)).body;
-      expect(unassigned.items.map((i: { enrollmentId: string }) => i.enrollmentId)).not.toContain(billedOne.enrollmentId);
-      const byGroup = (await w.admin.client.get(`${w.base}/fees/assignments/preview`).query({ academicYearId: x.year.id, configurationId: x.upper.id }).expect(200)).body;
-      expect(byGroup.items.map((i: { enrollmentId: string }) => i.enrollmentId)).toEqual([c.enrollmentId]);
-
-      const done = (await w.admin.client.post(`${w.base}/fees/assignments/bulk`).send({ academicYearId: x.year.id, enrollmentIds: [a.enrollmentId, b.enrollmentId, c.enrollmentId] }).expect(201)).body;
-      expect(done).toMatchObject({ count: 3, totals: [{ currency: 'GHS', amount: '5500.50' }] });
-      expect(await prisma.feeAssignment.count({ where: { schoolId: w.id } })).toBe(4);
-      const [, event] = (await events(w.id, 'FEE_ASSIGNMENT_CHANGED')).slice(-2);
-      expect(meta(event)).toMatchObject({ action: 'bulk_assigned', count: 3 });
-    });
-
-    it('assigns nothing at all when any chosen enrolment cannot be given a fee, and reports every problem', async () => {
-      const w = await world();
-      const x = await setup(w);
-      const a = await enrolled(w, x, x.g1.id);
-      const b = await enrolled(w, x, x.g4.id);
-      const already = await billed(w, x, x.g2.id);
-      const missing = '00000000-0000-4000-8000-000000000000';
-      const res = await w.admin.client.post(`${w.base}/fees/assignments/bulk`).send({ academicYearId: x.year.id, enrollmentIds: [a.enrollmentId, b.enrollmentId, already.enrollmentId, missing] }).expect(400);
-      expect(res.body.code).toBe('FEE_ASSIGNMENT_INVALID');
-      expect(res.body.problems).toHaveLength(3);
-      expect(await prisma.feeAssignment.count()).toBe(1);
-
+      const s = (await w.admin.client.post(`${w.base}/students`).send({ firstName: 'Ama', lastName: 'Mensah', admissionNumber: 'RACE-1' }).expect(201)).body as { id: string };
+      const enrol = () => w.admin.client.post(`${w.base}/students/${s.id}/enrollments`).send({ academicYearId: x.year.id, unitId: x.g1.id });
       vi.spyOn(app.get(AuditService), 'record').mockRejectedValueOnce(new Error('audit store unavailable'));
-      await w.admin.client.post(`${w.base}/fees/assignments/bulk`).send({ academicYearId: x.year.id, enrollmentIds: [a.enrollmentId] }).expect(500);
+      await enrol().expect(500);
       vi.restoreAllMocks();
-      expect(await prisma.feeAssignment.count()).toBe(1); // rolled back with its audit entry
-      await w.admin.client.post(`${w.base}/fees/assignments/bulk`).send({ academicYearId: x.year.id, enrollmentIds: [a.enrollmentId] }).expect(201);
-    });
-
-    it('refuses duplicates under concurrency: simultaneous assignments give one fee', async () => {
-      const w = await world();
-      const x = await setup(w);
-      const e = await enrolled(w, x, x.g1.id);
-      const results = await Promise.all([1, 2, 3, 4].map(() => w.admin.client.post(`${w.base}/fees/enrollments/${e.enrollmentId}/assign`).send({})));
+      expect(await prisma.enrollment.count({ where: { studentId: s.id } })).toBe(0);
+      const results = await Promise.all([1, 2, 3, 4].map(() => enrol()));
       expect(results.map((r) => r.status).sort((p, q) => p - q)).toEqual([201, 409, 409, 409]);
-      const [f, g] = [await enrolled(w, x, x.g2.id), await enrolled(w, x, x.g2.id)];
-      const bulk = await Promise.all([f, g, f].map((q) => w.admin.client.post(`${w.base}/fees/assignments/bulk`).send({ academicYearId: x.year.id, enrollmentIds: [q.enrollmentId] })));
-      expect(bulk.map((r) => r.status).sort((p, q) => p - q)).toEqual([201, 201, 400]);
-      expect(await prisma.feeAssignment.count({ where: { enrollmentId: e.enrollmentId } })).toBe(1);
+      expect(await prisma.feeAssignment.count({ where: { studentId: s.id } })).toBe(1);
     });
 
     it('corrects a genuine error by replacing the fee, keeping the original, the reason and who did it', async () => {
       const w = await world();
       const x = await setup(w);
       const s = await billed(w, x, x.g1.id);
-      await w.admin.client.patch(`${w.base}/enrollments/${s.enrollmentId}`).send({ unitId: x.g3.id }).expect(200); // placed in Grade 3 after being billed as Grade 1
+      // Charged as Grade 1 although the class record says Grade 3 (moved without the fee following).
+      await prisma.enrollment.update({ where: { id: s.enrollmentId }, data: { unitId: x.g3.id } });
       const url = `${w.base}/fees/assignments/${s.assignmentId}/correct`;
       await w.admin.client.post(url).send({ reason: '' }).expect(400);
       await w.admin.client.post(url).send({ reason: 'no' }).expect(400);
@@ -661,10 +621,8 @@ describe('Student fees', () => {
         ['post', 'fees/payment-methods', 'configurations.manage', { name: 'Voucher' }],
         ['patch', `fees/payment-methods/${x.cash}`, 'configurations.manage', { sortOrder: 1 }],
         ['get', 'fees/assignments', 'assignments.read'],
-        ['get', `fees/assignments/preview?academicYearId=${x.year.id}`, 'assignments.read'],
         ['get', `fees/students/${s.studentId}`, 'assignments.read'],
         ['post', `fees/enrollments/${spare.enrollmentId}/assign`, 'assignments.manage', {}],
-        ['post', 'fees/assignments/bulk', 'assignments.manage', { academicYearId: x.year.id, enrollmentIds: [spare.enrollmentId] }],
         ['post', `fees/assignments/${s.assignmentId}/correct`, 'assignments.manage', { reason: 'Because of a mistake', withdraw: true }],
         ['get', `fees/assignments/${s.assignmentId}`, 'payments.read'],
         ['get', 'fees/payments', 'payments.read'],
@@ -711,7 +669,6 @@ describe('Student fees', () => {
       await foreign.post(`${other.base}/fees/assignments/${s.assignmentId}/correct`).send({ reason: 'Not yours either', withdraw: true }).expect(404);
       await foreign.post(`${other.base}/fees/enrollments/${s.enrollmentId}/assign`).send({}).expect(404);
       await foreign.patch(`${other.base}/fees/configurations/${x.lower.id}`).send({ name: 'Hijacked' }).expect(404);
-      await foreign.post(`${other.base}/fees/assignments/bulk`).send({ academicYearId: x.year.id, enrollmentIds: [s.enrollmentId] }).expect(400);
       // And naming our school at all.
       await foreign.get(`${w.base}/fees/payments`).expect(404);
       await foreign.get(`${w.base}/fees/export`).expect(404);

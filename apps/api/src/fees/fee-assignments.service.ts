@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client.js';
 import { conflict, invalid, isoDate, notFound } from '../school-config/config-support.js';
 import { nameOf } from '../students/student-support.js';
@@ -198,95 +198,6 @@ export class FeeAssignmentsService {
       return await this.detail(schoolId, id);
     } catch (error) {
       throw uniqueViolation(error, 'FEE_ALREADY_ASSIGNED', 'This enrolment already has a fee. Use a correction to change it.');
-    }
-  }
-
-  /** The enrolments of a year, what each would be charged, and which already have a fee. */
-  async preview(schoolId: string, q: { academicYearId: string; unitId?: string; configurationId?: string; show: 'unassigned' | 'all' }) {
-    const year = await this.s.prisma.academicYear.findFirst({ where: { id: q.academicYearId, schoolId }, select: { id: true, name: true, status: true } });
-    if (!year) throw invalid('academicYearId', 'Choose an academic year of this school');
-    const unitFilter = q.configurationId
-      ? { unitId: { in: (await this.s.prisma.feeConfigurationUnit.findMany({ where: { schoolId, feeConfigurationId: q.configurationId }, select: { unitId: true } })).map((u) => u.unitId) } }
-      : q.unitId ? { unitId: q.unitId } : {};
-    const LIMIT = 2000;
-    const rows = await this.s.prisma.enrollment.findMany({
-      where: { schoolId, academicYearId: q.academicYearId, ...unitFilter },
-      include: { ...enrollmentInclude, feeAssignments: { where: { supersededAt: null }, select: { id: true, amount: true, currency: true, description: true } } },
-      orderBy: [{ student: { person: { lastName: 'asc' } } }, { student: { person: { firstName: 'asc' } } }, { id: 'asc' }],
-      take: LIMIT + 1,
-    });
-    const fees = await this.s.prisma.feeConfigurationUnit.findMany({
-      where: { schoolId, academicYearId: q.academicYearId, status: 'ACTIVE' }, include: { configuration: { select: { id: true, name: true, amount: true, currency: true } } },
-    });
-    const feeByUnit = new Map(fees.map((f) => [f.unitId, f.configuration]));
-    const archived = year.status === 'ARCHIVED';
-    const items = rows.slice(0, LIMIT).map((e) => {
-      const assigned = e.feeAssignments[0] ?? null;
-      const fee = feeByUnit.get(e.unitId) ?? null;
-      return {
-        enrollmentId: e.id, enrollmentStatus: e.status,
-        student: { id: e.studentId, name: nameOf(e.student.person), admissionNumber: e.student.admissionNumber },
-        unit: e.unit,
-        assigned: assigned && { id: assigned.id, description: assigned.description, amount: fmt(assigned.amount), currency: assigned.currency },
-        proposed: fee && { configurationId: fee.id, name: fee.name, amount: fmt(fee.amount), currency: fee.currency },
-        eligible: !archived && !assigned && !!fee,
-        reason: archived ? 'Academic year is archived' : assigned ? 'Already has a fee' : !fee ? 'No fee is configured for this class' : null,
-      };
-    }).filter((i) => q.show === 'all' || !i.assigned);
-    const eligible = items.filter((i) => i.eligible);
-    const totals = new Map<string, Money>();
-    for (const i of eligible) totals.set(i.proposed!.currency, (totals.get(i.proposed!.currency) ?? new Money(0)).plus(i.proposed!.amount));
-    return {
-      academicYear: year, items, truncated: rows.length > LIMIT,
-      summary: {
-        eligible: eligible.length, alreadyAssigned: rows.slice(0, LIMIT).filter((e) => e.feeAssignments.length).length,
-        withoutFee: items.filter((i) => !i.assigned && !i.proposed).length,
-        totals: [...totals].map(([currency, amount]) => ({ currency, amount: fmt(amount) })),
-      },
-    };
-  }
-
-  /** Gives each chosen enrolment its fee, all together or not at all; every problem is reported at once. */
-  async bulkAssign(schoolId: string, actorUserId: string, input: { academicYearId: string; enrollmentIds: string[] }) {
-    const ids = [...new Set(input.enrollmentIds)];
-    try {
-      return await this.s.write(schoolId, async (tx) => {
-        const year = await tx.academicYear.findFirst({ where: { id: input.academicYearId, schoolId } });
-        if (!year) throw invalid('academicYearId', 'Choose an academic year of this school');
-        if (year.status === 'ARCHIVED') throw conflict('ACADEMIC_YEAR_LOCKED', `${year.name} is archived; fees can no longer be assigned in it`);
-        const enrollments = await tx.enrollment.findMany({ where: { schoolId, id: { in: ids } }, include: enrollmentInclude });
-        const existing = await tx.feeAssignment.findMany({ where: { schoolId, enrollmentId: { in: ids }, supersededAt: null }, select: { enrollmentId: true } });
-        const taken = new Set(existing.map((a) => a.enrollmentId));
-        const problems: { enrollmentId: string; message: string }[] = [];
-        const plan: { e: EnrollmentRow; fee: NonNullable<Awaited<ReturnType<FeeAssignmentsService['applicableFee']>>> }[] = [];
-        const known = new Map(enrollments.map((e) => [e.id, e]));
-        for (const id of ids) {
-          const e = known.get(id);
-          if (!e) { problems.push({ enrollmentId: id, message: 'Enrolment not found' }); continue; }
-          const who = nameOf(e.student.person);
-          if (e.academicYearId !== year.id) { problems.push({ enrollmentId: id, message: `${who} is not enrolled in ${year.name}` }); continue; }
-          if (taken.has(id)) { problems.push({ enrollmentId: id, message: `${who} already has a fee` }); continue; }
-          const fee = await this.applicableFee(tx, schoolId, e);
-          if (!fee) { problems.push({ enrollmentId: id, message: `No fee is configured for ${e.unit.name}` }); continue; }
-          plan.push({ e, fee });
-        }
-        if (problems.length) {
-          throw new BadRequestException({ statusCode: 400, error: 'Bad Request', code: 'FEE_ASSIGNMENT_INVALID', message: problems.map((p) => `enrollmentIds: ${p.message}`), problems });
-        }
-        const created = [];
-        const assignedOn = await schoolDate(tx, schoolId);
-        for (const { e, fee } of plan) created.push(await tx.feeAssignment.create({ data: this.snapshot(schoolId, actorUserId, assignedOn, e, fee) }));
-        await announce(tx, created.map((row) => assigned(schoolId, actorUserId, row.studentId, row)));
-        const totals = new Map<string, Money>();
-        for (const row of created) totals.set(row.currency, (totals.get(row.currency) ?? new Money(0)).plus(row.amount));
-        await this.s.record(tx, 'FEE_ASSIGNMENT_CHANGED', schoolId, actorUserId, {
-          action: 'bulk_assigned', academicYear: year.name, count: created.length, totals: [...totals].map(([currency, amount]) => `${fmt(amount)} ${currency}`).join('; '),
-          firstAssignmentId: created[0]?.id ?? null,
-        });
-        return { count: created.length, assignmentIds: created.map((c) => c.id), totals: [...totals].map(([currency, amount]) => ({ currency, amount: fmt(amount) })) };
-      });
-    } catch (error) {
-      throw uniqueViolation(error, 'FEE_ALREADY_ASSIGNED', 'An enrolment already has a fee. Nothing was assigned.');
     }
   }
 

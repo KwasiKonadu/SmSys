@@ -10,7 +10,7 @@ export const metadata = { title: "Academic year · School Management" };
 
 export default function YearPage(props: PageProps<"/[schoolId]/academic-years/[yearId]">) {
   return (
-    <main className="mx-auto w-full max-w-3xl flex-1 p-8">
+    <main className="page">
       <Suspense fallback={<p className="text-sm">Loading…</p>}>
         <Content params={props.params} />
       </Suspense>
@@ -30,7 +30,7 @@ async function Content({ params }: { params: Promise<{ schoolId: string; yearId:
 
   return (
     <div className="flex flex-col gap-4">
-      <Link href={`/${schoolId}/academic-years`} className="text-sm underline">
+      <Link href={`/${schoolId}/academic-years`} className="text-sm link">
         All academic years
       </Link>
       <YearDetail

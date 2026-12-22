@@ -29,11 +29,17 @@ const nextConfig: NextConfig = {
   async rewrites() {
     return [{ source: "/api/:path*", destination: `${apiUrl}/:path*` }];
   },
-  // The largest request body forwarded to the API (10 MB when unset). Raise it together with the API's
-  // IMPORT_MAX_BYTES if that goes near 10 MB: a larger body is cut off and the request fails.
-  ...(process.env.WEB_MAX_BODY_SIZE && { experimental: { proxyClientMaxBodySize: process.env.WEB_MAX_BODY_SIZE as `${number}mb` } }),
   cacheComponents: true,
   partialPrefetching: true,
+  // Next's development check for instant navigation reports an error of its own whenever a page answers
+  // "not found", as a school's pages must for someone who may not open them. It now checks only the
+  // segments that export `instant`.
+  experimental: {
+    instantInsights: { validationLevel: "manual-warning" },
+    // The largest request body forwarded to the API (10 MB when unset). Raise it together with the API's
+    // IMPORT_MAX_BYTES if that goes near 10 MB: a larger body is cut off and the request fails.
+    ...(process.env.WEB_MAX_BODY_SIZE && { proxyClientMaxBodySize: process.env.WEB_MAX_BODY_SIZE as `${number}mb` }),
+  },
   turbopack: {
     rules: {
       "*.css": {

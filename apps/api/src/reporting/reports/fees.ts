@@ -32,7 +32,7 @@ export function feeTotals(db: Db, schoolId: string, f: ReportFilters, yearIds: s
     ${ASSIGNMENT_FROM} WHERE ${fees(schoolId, f, yearIds, extra)} GROUP BY a.currency ORDER BY a.currency`;
 }
 const totalMetrics = (totals: FeeTotals[]): Metric[] =>
-  totals.flatMap((t) => [{ label: `Assigned (${t.currency})`, value: t.assigned }, { label: `Paid (${t.currency})`, value: t.paid }, { label: `Outstanding (${t.currency})`, value: t.outstanding }]);
+  totals.flatMap((t) => [{ label: `Charged (${t.currency})`, value: t.assigned }, { label: `Paid (${t.currency})`, value: t.paid }, { label: `Outstanding (${t.currency})`, value: t.outstanding }]);
 
 const FEE_COLUMNS = [col('admissionNumber', 'Admission number'), col('name', 'Student'), col('academicYear', 'Academic year'), col('unit', 'Class'), col('fee', 'Fee'), col('currency', 'Currency'), col('assigned', 'Assigned', 'money'), col('paid', 'Paid', 'money'), col('outstanding', 'Outstanding', 'money'), col('reversed', 'Reversed', 'money'), col('status', 'Payment status', 'code')];
 

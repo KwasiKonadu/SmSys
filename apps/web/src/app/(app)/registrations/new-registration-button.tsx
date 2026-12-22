@@ -25,7 +25,7 @@ export function NewRegistrationButton() {
   return (
     <div className="flex items-center gap-3">
       {error && (
-        <span role="alert" className="text-sm text-red-600">
+        <span role="alert" className="text-sm text-destructive">
           {error}
         </span>
       )}

@@ -10,8 +10,8 @@ import { FeeConfigurationsService } from './fee-configurations.service.js';
 import { FeePaymentsService } from './fee-payments.service.js';
 import { FeeReportsService } from './fee-reports.service.js';
 import {
-  assignmentQuery, bulkSchema, configurationQuery, configurationSchema, configurationUpdateSchema, correctionSchema, enrollmentParams, exportQuery, historyQuery, idParams,
-  methodSchema, methodUpdateSchema, paymentQuery, paymentSchema, previewQuery, reversalSchema, studentParams, summaryQuery,
+  assignmentQuery, configurationQuery, configurationSchema, configurationUpdateSchema, correctionSchema, enrollmentParams, exportQuery, historyQuery, idParams,
+  methodSchema, methodUpdateSchema, paymentQuery, paymentSchema, reversalSchema, studentParams, summaryQuery,
 } from './fee-schemas.js';
 
 type Ctx = SchoolContext;
@@ -79,18 +79,6 @@ export class FeesController {
   @Get('assignments')
   listAssignments(@CurrentSchool() school: Ctx, @Query({ schema: assignmentQuery }) query: z.infer<typeof assignmentQuery>) {
     return this.assignments.list(school.schoolId, query);
-  }
-
-  @RequireSchoolPermission(P.ASSIGNMENTS_READ)
-  @Get('assignments/preview')
-  preview(@CurrentSchool() school: Ctx, @Query({ schema: previewQuery }) query: z.infer<typeof previewQuery>) {
-    return this.assignments.preview(school.schoolId, query);
-  }
-
-  @RequireSchoolPermission(P.ASSIGNMENTS_MANAGE)
-  @Post('assignments/bulk')
-  bulk(@CurrentSchool() school: Ctx, @CurrentAuth() auth: AuthContext, @Body({ schema: bulkSchema }) body: z.infer<typeof bulkSchema>) {
-    return this.assignments.bulkAssign(school.schoolId, auth.user.id, body);
   }
 
   @RequireSchoolPermission(P.PAYMENTS_READ)

@@ -67,10 +67,10 @@ export function RegisterSheet({ schoolId, register, statuses, corrections, acces
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl font-semibold">{register.unit.name} · {register.date}{register.session ? ` · ${register.session}` : ""}</h1>
+        <h1 className="page-title">{register.unit.name} · {register.date}{register.session ? ` · ${register.session}` : ""}</h1>
         <Badge tone={registerTone(register.state)}>{REGISTER_STATE[register.state]}</Badge>
       </div>
-      <p className="-mt-3 text-sm text-foreground/70">
+      <p className="-mt-3 text-sm text-muted-foreground">
         {register.academicYear.name}
         {register.responsible && ` · Responsible: ${register.responsible.name}`}
         {` · Opened by ${register.createdBy ?? "—"}`}
@@ -79,11 +79,11 @@ export function RegisterSheet({ schoolId, register, statuses, corrections, acces
       {register.status === "REOPENED" && <Alert tone="warn">This register was reopened: {register.reopenings.at(-1)?.reason}. Changes are recorded against that reason. Submit it again when you are done.</Alert>}
       {error && <Alert tone="error">{error}</Alert>}
 
-      <dl aria-label="Register totals" className="grid grid-cols-2 gap-3 rounded-lg border border-foreground/15 p-4 text-sm sm:grid-cols-4">
-        <div><dt className="text-xs text-foreground/60">Eligible students</dt><dd className="font-medium">{register.entries.length}</dd></div>
-        <div><dt className="text-xs text-foreground/60">Marked</dt><dd className="font-medium">{register.entries.length - unmarked.length}</dd></div>
-        <div><dt className="text-xs text-foreground/60">Not marked yet</dt><dd className="font-medium">{unmarked.length}</dd></div>
-        <div><dt className="text-xs text-foreground/60">Unsaved changes</dt><dd className="font-medium">{editable ? changed.length : 0}</dd></div>
+      <dl aria-label="Register totals" className="grid grid-cols-2 gap-3 panel p-4 text-sm sm:grid-cols-4">
+        <div><dt className="text-xs text-muted-foreground">Eligible students</dt><dd className="font-medium">{register.entries.length}</dd></div>
+        <div><dt className="text-xs text-muted-foreground">Marked</dt><dd className="font-medium">{register.entries.length - unmarked.length}</dd></div>
+        <div><dt className="text-xs text-muted-foreground">Not marked yet</dt><dd className="font-medium">{unmarked.length}</dd></div>
+        <div><dt className="text-xs text-muted-foreground">Unsaved changes</dt><dd className="font-medium">{editable ? changed.length : 0}</dd></div>
       </dl>
 
       {editable && (
@@ -100,22 +100,22 @@ export function RegisterSheet({ schoolId, register, statuses, corrections, acces
       <Section title="Students">
         <table aria-label="Register" className="w-full text-left text-sm">
           <thead>
-            <tr className="border-b border-foreground/15">
+            <tr className="border-b border-navy-200">
               {editable && <th className="w-8 py-2"><input type="checkbox" aria-label="Tick all shown students" checked={shown.length > 0 && shown.every((e) => picked.has(e.enrollmentId))} onChange={(e) => setPicked(e.target.checked ? new Set(shown.map((s) => s.enrollmentId)) : new Set())} /></th>}
               <th className="py-2 font-medium">Student</th><th className="py-2 font-medium">Status</th>{(access.mark || access.correct) && <th className="py-2 font-medium">Remark</th>}{!editable && access.correct && register.status === "SUBMITTED" && <th className="py-2" />}
             </tr>
           </thead>
-          <tbody className="divide-y divide-foreground/10">
+          <tbody className="divide-y divide-border">
             {shown.map((e) => {
               const current = marks[e.enrollmentId] ?? { statusId: "", remark: "" };
               const def = statuses.find((s) => s.id === current.statusId);
               return (
                 <tr key={e.enrollmentId}>
                   {editable && <td className="py-2"><input type="checkbox" aria-label={`Tick ${e.student.name}`} checked={picked.has(e.enrollmentId)} onChange={(ev) => setPicked((p) => { const n = new Set(p); if (ev.target.checked) n.add(e.enrollmentId); else n.delete(e.enrollmentId); return n; })} /></td>}
-                  <td className="py-2">{e.student.name}{e.student.admissionNumber && <span className="text-foreground/60"> · {e.student.admissionNumber}</span>}</td>
+                  <td className="py-2">{e.student.name}{e.student.admissionNumber && <span className="text-muted-foreground"> · {e.student.admissionNumber}</span>}</td>
                   <td className="py-2">
                     {editable ? (
-                      <select aria-label={`Status for ${e.student.name}`} className="h-9 rounded-md border border-foreground/25 bg-transparent px-2 text-sm" value={current.statusId} onChange={(ev) => set(e.enrollmentId, { statusId: ev.target.value })}>
+                      <select aria-label={`Status for ${e.student.name}`} className="h-9 px-2 text-sm" value={current.statusId} onChange={(ev) => set(e.enrollmentId, { statusId: ev.target.value })}>
                         <option value="">Not marked</option>
                         {statuses.filter((s) => s.active || s.id === current.statusId).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                       </select>
@@ -124,14 +124,14 @@ export function RegisterSheet({ schoolId, register, statuses, corrections, acces
                   </td>
                   {(access.mark || access.correct) && (
                     <td className="py-2">
-                      {editable ? <input aria-label={`Remark for ${e.student.name}`} maxLength={200} className="h-9 w-full rounded-md border border-foreground/25 bg-transparent px-2 text-sm" value={current.remark} onChange={(ev) => set(e.enrollmentId, { remark: ev.target.value })} /> : (e.remark ?? "")}
+                      {editable ? <input aria-label={`Remark for ${e.student.name}`} maxLength={200} className="h-9 w-full px-2 text-sm" value={current.remark} onChange={(ev) => set(e.enrollmentId, { remark: ev.target.value })} /> : (e.remark ?? "")}
                     </td>
                   )}
                   {!editable && access.correct && register.status === "SUBMITTED" && <td className="py-2 text-right"><Button variant="secondary" aria-label={`Correct ${e.student.name}`} onClick={() => { clear(); setCorrecting(e); }}>Correct</Button></td>}
                 </tr>
               );
             })}
-            {shown.length === 0 && <tr><td colSpan={5} className="py-2 text-foreground/70">No student matches.</td></tr>}
+            {shown.length === 0 && <tr><td colSpan={5} className="py-2 text-muted-foreground">No student matches.</td></tr>}
           </tbody>
         </table>
       </Section>
@@ -174,12 +174,12 @@ export function RegisterSheet({ schoolId, register, statuses, corrections, acces
 
       {access.correct && (
         <Section title="Corrections" description="Every change made after submission, with the reason.">
-          {corrections.length === 0 ? <p className="text-sm text-foreground/70">No corrections.</p> : (
-            <ol aria-label="Corrections" className="flex flex-col divide-y divide-foreground/10">
+          {corrections.length === 0 ? <p className="text-sm text-muted-foreground">No corrections.</p> : (
+            <ol aria-label="Corrections" className="flex flex-col divide-y divide-border">
               {corrections.map((c) => (
                 <li key={c.id} className="py-2 text-sm first:pt-0 last:pb-0">
                   <p>{c.student}: {c.previous ?? "Not marked"} → {c.next ?? "Not marked"}</p>
-                  <p className="text-foreground/70">{c.reason} · {c.correctedBy ?? "—"} · <Moment value={c.correctedAt} /></p>
+                  <p className="text-muted-foreground">{c.reason} · {c.correctedBy ?? "—"} · <Moment value={c.correctedAt} /></p>
                 </li>
               ))}
             </ol>

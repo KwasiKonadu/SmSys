@@ -39,7 +39,7 @@ test('shows the overview with the year it covers and figures that lead to their 
   await expect(page.getByText('Academic year: 2026/2027.')).toBeVisible();
   await expect(page.getByRole('heading', { name: /^Attendance today \(\d{4}-\d{2}-\d{2}, Africa\/Accra\)$/ })).toBeVisible();
   await expect(page.getByText('No register has been submitted for today.')).toBeVisible();
-  await expect(page.getByText('No fees are assigned in this year.')).toBeVisible();
+  await expect(page.getByText('No fees are charged in this year.')).toBeVisible();
   await page.getByRole('link', { name: '2', exact: true }).first().click();
   await expect(page.getByRole('heading', { name: 'Student directory' })).toBeVisible();
   await expect(page.getByRole('table', { name: 'Student directory' }).getByRole('row')).toHaveCount(3);
@@ -54,7 +54,6 @@ test('filters and sorts a report from the catalogue', async () => {
   await table.getByRole('link', { name: /^Admission number/ }).click();
   await expect(table.getByRole('row').nth(1)).toContainText('R-2');
   await field(page, 'Student status').selectOption('GRADUATED');
-  await page.getByRole('button', { name: 'Show' }).click();
   await expect(page.getByText('Nothing matches.')).toBeVisible();
 
   await open(page, `${base}/reporting/exam-missing-scores?examinationBatch=2`);

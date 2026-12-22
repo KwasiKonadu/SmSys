@@ -73,7 +73,7 @@ describe('School registration', () => {
 
     it('stores a hashed password and nothing the account holder could escalate', async () => {
       await signUp({ fullName: 'Plain', email: 'plain@example.test', password: PASSWORD }).expect(201);
-      const user = await prisma.user.findUniqueOrThrow({ where: { email: 'plain@example.test' } });
+      const user = await prisma.user.findFirstOrThrow({ where: { email: 'plain@example.test' } });
       expect(user.passwordHash).toMatch(/^\$argon2id\$/);
       expect(user.status).toBe('ACTIVE');
       expect(user.emailVerifiedAt).toBeNull();

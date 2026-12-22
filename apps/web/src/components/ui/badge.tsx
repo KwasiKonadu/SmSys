@@ -1,9 +1,9 @@
 const tones = {
-  neutral: "bg-foreground/10 text-foreground",
-  info: "bg-blue-100 text-blue-900 dark:bg-blue-950 dark:text-blue-200",
-  good: "bg-green-100 text-green-900 dark:bg-green-950 dark:text-green-200",
-  warn: "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200",
-  bad: "bg-red-100 text-red-900 dark:bg-red-950 dark:text-red-200",
+  neutral: "border-slate-200 bg-slate-100 text-slate-600",
+  info: "border-sky-200 bg-sky-50 text-sky-700",
+  good: "border-emerald-200 bg-emerald-50 text-emerald-700",
+  warn: "border-amber-200 bg-amber-50 text-amber-700",
+  bad: "border-rose-200 bg-rose-50 text-rose-700",
 };
 
 export function Badge({
@@ -14,7 +14,7 @@ export function Badge({
   children: React.ReactNode;
 }) {
   return (
-    <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${tones[tone]}`}>
+    <span className={`inline-flex w-fit items-center whitespace-nowrap rounded-sm border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${tones[tone]}`}>
       {children}
     </span>
   );

@@ -42,7 +42,7 @@ export function MembersManager({ schoolId, members, roles, pending, myUserId, ca
   return (
     <div className="flex flex-col gap-6">
       <Section title="Members">
-        <ul className="divide-y divide-foreground/10 rounded-md border border-foreground/15" aria-label="Members">
+        <ul className="divide-y divide-border panel" aria-label="Members">
           {members.map((m) => (
             <MemberRow
               key={`${m.id}-${m.status}-${m.roles.map((r) => r.key).join()}`}
@@ -78,7 +78,7 @@ function MemberRow({ schoolId, member, roles, mine, canManage }: { schoolId: str
             {member.status === "SUSPENDED" && <Badge tone="warn">Suspended</Badge>}
             {member.status === "ENDED" && <Badge tone="bad">Access removed</Badge>}
           </p>
-          <p className="text-foreground/70">
+          <p className="text-muted-foreground">
             {member.user.email} · {member.roles.map((r) => r.name).join(", ") || "No role"}
           </p>
         </div>
@@ -123,7 +123,7 @@ function MemberRow({ schoolId, member, roles, mine, canManage }: { schoolId: str
                   onChange={(e) => setChosen(e.target.checked ? [...chosen, r.key] : chosen.filter((k) => k !== r.key))}
                 />
                 <span>
-                  {r.name} <span className="text-foreground/60">· {r.description}</span>
+                  {r.name} <span className="text-muted-foreground">· {r.description}</span>
                 </span>
               </label>
             ))}
@@ -162,7 +162,7 @@ function Invite({ schoolId, roles, pending }: { schoolId: string; roles: Assigna
               </strong>{" "}
               It is shown only once, and whoever holds it can take up the invitation.
             </p>
-            <input readOnly value={made.link} aria-label="Invitation link" onFocus={(e) => e.currentTarget.select()} className="mt-2 w-full rounded-md border border-foreground/25 bg-background px-2 py-1.5 font-mono text-xs" />
+            <input readOnly value={made.link} aria-label="Invitation link" onFocus={(e) => e.currentTarget.select()} className="mt-2 w-full px-2 py-1.5 font-mono text-xs text-sm" />
             <Button variant="secondary" className="mt-2 h-8 px-3" onClick={() => setMade(null)}>
               I have passed it on
             </Button>
@@ -199,7 +199,7 @@ function Invite({ schoolId, roles, pending }: { schoolId: string; roles: Assigna
           </Button>
         </form>
         {pending.length > 0 && (
-          <ul className="divide-y divide-foreground/10 rounded-md border border-foreground/15" aria-label="Pending invitations">
+          <ul className="divide-y divide-border panel" aria-label="Pending invitations">
             {pending.map((i) => (
               <li key={i.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
                 <span>

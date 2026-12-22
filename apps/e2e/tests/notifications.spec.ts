@@ -117,7 +117,6 @@ test('shows what happened to each delivery, and retries a failed one', async () 
   await expect(page.locator('main')).not.toContainText('@browser-test.example');
 
   await field(page, 'Status').selectOption({ label: 'Failed' });
-  await page.getByRole('button', { name: 'Apply filters' }).click();
   await expect(table.getByRole('row')).toHaveCount(2);
   await table.getByRole('link', { name: 'Details' }).click();
   await expect(page.getByRole('list', { name: 'Attempts' })).toContainText('permanent failure');

@@ -44,18 +44,18 @@ export function IdentifiersPanel({ registration, canVerify }: { registration: Pl
   return (
     <div className="flex flex-col gap-3">
       {error && <Alert tone="error">{error}</Alert>}
-      <ul className="divide-y divide-foreground/10 rounded-md border border-foreground/15">
+      <ul className="divide-y divide-border panel">
         {registration.identifiers.map((i) => (
           <li key={i.id} className="flex flex-col gap-2 px-4 py-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <p className="text-sm text-foreground/70">{i.label}</p>
+                <p className="text-sm text-muted-foreground">{i.label}</p>
                 <p className="font-mono text-sm">{i.value}</p>
               </div>
               <Badge tone={TONE[i.status]}>{LABEL[i.status]}</Badge>
             </div>
             {i.verifiedAt && (
-              <p className="text-sm text-foreground/70">
+              <p className="text-sm text-muted-foreground">
                 Checked {formatDate(i.verifiedAt)}
                 {i.verifiedBy ? ` by ${i.verifiedBy}` : ""}
                 {i.note ? ` — ${i.note}` : ""}
@@ -68,7 +68,7 @@ export function IdentifiersPanel({ registration, canVerify }: { registration: Pl
                   placeholder="Note (optional)"
                   value={notes[i.id] ?? ""}
                   onChange={(e) => setNotes((n) => ({ ...n, [i.id]: e.target.value }))}
-                  className="h-8 min-w-48 rounded-md border border-foreground/25 bg-transparent px-2 text-sm"
+                  className="h-8 min-w-48 px-2 text-sm"
                 />
                 <Button variant="secondary" className="h-8 px-3" onClick={() => verify(i.id, "VERIFIED")}>
                   Verified

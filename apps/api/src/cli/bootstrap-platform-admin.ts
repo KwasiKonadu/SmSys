@@ -74,7 +74,7 @@ async function main() {
       return;
     }
     const email = normalizeEmail(wanted.email);
-    let user = await prisma.user.findUnique({ where: { email } });
+    let user = await prisma.user.findFirst({ where: { email, schoolId: null } });
     if (!user) {
       const password = wanted.password ?? (await askHidden('Password: '));
       const problem = checkPasswordPolicy(password);

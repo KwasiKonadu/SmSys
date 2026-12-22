@@ -115,6 +115,11 @@ model School {
 
   adminTransfers PrimaryAdminTransfer[]
 
+  accounts User[] @relation("SchoolAccounts")
+  enrollmentElectives EnrollmentElective[]
+  examTypes          ExamType[]
+  examTypeComponents ExamTypeComponent[]
+
   @@index([status])
   @@map("schools")
 }
@@ -263,7 +268,11 @@ enum AuditEventType {
 model User {
   id              String     @id @default(uuid(7)) @db.Uuid
   fullName        String     @map("full_name")
-  email           String     @unique
+  /// Unique within the account's school. The same address at another school is another account.
+  email           String
+  /// The one school this account belongs to. Null for platform administrators and for people still registering
+  /// a school; their addresses are unique among themselves (a partial index, in the migration).
+  schoolId        String?    @map("school_id") @db.Uuid
   passwordHash    String     @map("password_hash")
   status          UserStatus @default(ACTIVE)
   /// The email address is verified when this is set.
@@ -272,6 +281,7 @@ model User {
   createdAt       DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  school                  School?                  @relation("SchoolAccounts", fields: [schoolId], references: [id], onDelete: Restrict)
   memberships             SchoolMembership[]
   sessions                Session[]
   loginFailures           LoginFailure[]
@@ -287,10 +297,14 @@ model User {
   notificationPreferences NotificationPreference[]
   pushSubscriptions       PushSubscription[]
 
-  accountTokens           AccountToken[]
-  adminTransfersReceived  PrimaryAdminTransfer[]   @relation("TransferTo")
-  adminTransfersStarted   PrimaryAdminTransfer[]   @relation("TransferBy")
+  accountTokens          AccountToken[]
+  adminTransfersReceived PrimaryAdminTransfer[] @relation("TransferTo")
+  adminTransfersStarted  PrimaryAdminTransfer[] @relation("TransferBy")
 
+  @@unique([schoolId, email])
+  /// What memberships refer to, so that one can only exist in the account's own school.
+  @@unique([id, schoolId])
+  @@index([email])
   @@map("users")
 }
 
@@ -335,24 +349,24 @@ model Session {
 
 /// Connects a user to a school. Access to a school requires an ACTIVE membership.
 model SchoolMembership {
-  id        String           @id @default(uuid(7)) @db.Uuid
-  userId    String           @map("user_id") @db.Uuid
-  schoolId  String           @map("school_id") @db.Uuid
-  status    MembershipStatus @default(ACTIVE)
+  id                    String           @id @default(uuid(7)) @db.Uuid
+  userId                String           @map("user_id") @db.Uuid
+  schoolId              String           @map("school_id") @db.Uuid
+  status                MembershipStatus @default(ACTIVE)
   /// Access to the school waits for a verified email address. False only for memberships that existed before
   /// verification was enforced, so that nobody already working was locked out.
-  requiresVerifiedEmail Boolean  @default(true) @map("requires_verified_email")
-  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  requiresVerifiedEmail Boolean          @default(true) @map("requires_verified_email")
+  createdAt             DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  user   User   @relation(fields: [userId], references: [id], onDelete: Restrict)
+  user   User   @relation(fields: [userId, schoolId], references: [id, schoolId], onDelete: Restrict)
   school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
 
   roleAssignments    SchoolRoleAssignment[]
   staffProfiles      Staff[]
   notificationGroups NotificationGroupMember[]
 
-  adminTransfers     PrimaryAdminTransfer[]
+  adminTransfers PrimaryAdminTransfer[]
 
   @@unique([userId, schoolId])
   // Target of composite foreign keys, so that dependants cannot cross schools.
@@ -975,6 +989,7 @@ model Subject {
   examComponentSubjects ExamComponentSubject[]
   examScores            ExamScore[]
   examResults           ExamResult[]
+  electiveChoices       EnrollmentElective[]
 
   @@unique([schoolId, id])
   @@unique([schoolId, nameKey])
@@ -1457,12 +1472,30 @@ model Enrollment {
   examScores         ExamScore[]
   examResults        ExamResult[]
   examOverallResults ExamOverallResult[]
+  electives          EnrollmentElective[]
 
   @@unique([schoolId, id])
   @@unique([schoolId, id, studentId, academicYearId])
   @@index([schoolId, studentId])
   @@index([schoolId, academicYearId, unitId])
   @@map("enrollments")
+}
+
+/// An elective a student takes in one enrolment. Compulsory subjects come from the class and are not listed.
+model EnrollmentElective {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  schoolId     String   @map("school_id") @db.Uuid
+  enrollmentId String   @map("enrollment_id") @db.Uuid
+  subjectId    String   @map("subject_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  school     School     @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  enrollment Enrollment @relation(fields: [schoolId, enrollmentId], references: [schoolId, id], onDelete: Cascade)
+  subject    Subject    @relation(fields: [schoolId, subjectId], references: [schoolId, id], onDelete: Cascade)
+
+  @@unique([enrollmentId, subjectId])
+  @@index([schoolId, enrollmentId])
+  @@map("enrollment_electives")
 }
 
 /// A group of transitions decided and confirmed together.
@@ -1668,29 +1701,29 @@ model FeeAssignmentCorrection {
 /// Money received against one assignment. Insert-only: the runtime role cannot
 /// update or delete it. A mistake is reversed (`FeePaymentReversal`), never edited.
 model FeePayment {
-  id               String   @id @default(uuid(7)) @db.Uuid
-  schoolId         String   @map("school_id") @db.Uuid
-  assignmentId     String   @map("assignment_id") @db.Uuid
+  id                String       @id @default(uuid(7)) @db.Uuid
+  schoolId          String       @map("school_id") @db.Uuid
+  assignmentId      String       @map("assignment_id") @db.Uuid
   /// The enrolment the fee belongs to, kept in step with the assignment by a composite key.
-  enrollmentId     String   @map("enrollment_id") @db.Uuid
-  amount           Decimal  @db.Decimal(14, 2)
-  currency         String
-  paidOn           DateTime @map("paid_on") @db.Date
-  methodId         String   @map("method_id") @db.Uuid
-  methodName       String   @map("method_name")
-  reference        String?
+  enrollmentId      String       @map("enrollment_id") @db.Uuid
+  amount            Decimal      @db.Decimal(14, 2)
+  currency          String
+  paidOn            DateTime     @map("paid_on") @db.Date
+  methodId          String       @map("method_id") @db.Uuid
+  methodName        String       @map("method_name")
+  reference         String?
   /// The reference compared without case or punctuation; one per method.
-  referenceKey     String?  @map("reference_key")
-  payerName        String?  @map("payer_name")
-  notes            String?
+  referenceKey      String?      @map("reference_key")
+  payerName         String?      @map("payer_name")
+  notes             String?
   /// Sent by the client so that repeating a request cannot record the money twice.
-  idempotencyKey   String?  @map("idempotency_key")
-  recordedByUserId String   @map("recorded_by_user_id") @db.Uuid
+  idempotencyKey    String?      @map("idempotency_key")
+  recordedByUserId  String       @map("recorded_by_user_id") @db.Uuid
   /// The reversed payment this one replaces, when the recorder said so.
-  replacesPaymentId String?  @map("replaces_payment_id") @db.Uuid
-  replaces         FeePayment?  @relation("Replacement", fields: [schoolId, replacesPaymentId], references: [schoolId, id], onDelete: Restrict)
-  replacedBy       FeePayment[] @relation("Replacement")
-  recordedAt       DateTime @default(now()) @map("recorded_at") @db.Timestamptz(3)
+  replacesPaymentId String?      @map("replaces_payment_id") @db.Uuid
+  replaces          FeePayment?  @relation("Replacement", fields: [schoolId, replacesPaymentId], references: [schoolId, id], onDelete: Restrict)
+  replacedBy        FeePayment[] @relation("Replacement")
+  recordedAt        DateTime     @default(now()) @map("recorded_at") @db.Timestamptz(3)
 
   school     School           @relation(fields: [schoolId], references: [id], onDelete: Restrict)
   assignment FeeAssignment    @relation(fields: [schoolId, assignmentId, enrollmentId], references: [schoolId, id, enrollmentId], onDelete: Restrict)
@@ -2040,6 +2073,42 @@ model AssessmentCategory {
   @@map("assessment_categories")
 }
 
+/// A kind of examination the school gives, with the parts it is marked in. An examination takes a copy of them.
+model ExamType {
+  id           String       @id @default(uuid(7)) @db.Uuid
+  schoolId     String       @map("school_id") @db.Uuid
+  name         String
+  nameKey      String       @map("name_key")
+  absentPolicy AbsentPolicy @default(INCOMPLETE) @map("absent_policy")
+  active       Boolean      @default(true)
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  school       School              @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  components   ExamTypeComponent[]
+  examinations Examination[]
+
+  @@unique([schoolId, id])
+  @@unique([schoolId, nameKey])
+  @@map("exam_types")
+}
+
+model ExamTypeComponent {
+  id         String  @id @default(uuid(7)) @db.Uuid
+  schoolId   String  @map("school_id") @db.Uuid
+  examTypeId String  @map("exam_type_id") @db.Uuid
+  name       String
+  maxScore   Decimal @map("max_score") @db.Decimal(7, 2)
+  weight     Decimal @db.Decimal(5, 2)
+  sortOrder  Int     @default(0) @map("sort_order")
+
+  school   School   @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  examType ExamType @relation(fields: [schoolId, examTypeId], references: [schoolId, id], onDelete: Cascade)
+
+  @@index([schoolId, examTypeId])
+  @@map("exam_type_components")
+}
+
 model GradingSystem {
   id          String   @id @default(uuid(7)) @db.Uuid
   schoolId    String   @map("school_id") @db.Uuid
@@ -2105,6 +2174,7 @@ model Examination {
   schoolId         String       @map("school_id") @db.Uuid
   academicYearId   String       @map("academic_year_id") @db.Uuid
   academicPeriodId String?      @map("academic_period_id") @db.Uuid
+  examTypeId       String?      @map("exam_type_id") @db.Uuid
   name             String
   nameKey          String       @map("name_key")
   description      String?
@@ -2130,6 +2200,7 @@ model Examination {
   scores         ExamScore[]
   results        ExamResult[]
   overallResults ExamOverallResult[]
+  examType ExamType? @relation(fields: [schoolId, examTypeId], references: [schoolId, id], onDelete: Restrict)
 
   @@unique([schoolId, id])
   @@unique([schoolId, id, academicYearId])

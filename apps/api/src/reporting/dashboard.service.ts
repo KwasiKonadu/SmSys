@@ -11,7 +11,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { notFound } from '../school-config/config-support.js';
 import { ReportingService } from './reporting.service.js';
 import { COUNTED } from '../attendance/attendance-support.js';
-import { attendanceFigures, registers } from './reports/attendance.js';
+import { attendanceByDay, attendanceFigures, registers } from './reports/attendance.js';
 import { examResults, resultCounts } from './reports/exams.js';
 import { feeTotals } from './reports/fees.js';
 import { coverage, departmentCounts, staffByStatus } from './reports/staff.js';
@@ -20,6 +20,7 @@ import { sql } from './sql.js';
 import type { ReportContext } from './types.js';
 
 const RECENT = 5;
+const TREND_DAYS = 14;
 const count = (rows: { status: string; n: number }[], status: string) => rows.find((r) => r.status === status)?.n ?? 0;
 
 /**
@@ -107,8 +108,16 @@ export class DashboardService {
           select: { id: true, amount: true, currency: true, paidOn: true, methodName: true, reversal: { select: { id: true } }, assignment: { select: { student: { select: { id: true, person: { select: { firstName: true, lastName: true } } } } } } },
         })
       : null;
+    // Reversed payments do not count, as in the totals.
+    const byMonth = await db.$queryRaw<{ month: string; currency: string; paid: string }[]>`
+      SELECT to_char(p.paid_on, 'YYYY-MM') AS month, p.currency, SUM(p.amount)::numeric(14, 2)::text AS paid
+      FROM fee_payments p JOIN fee_assignments a ON a.school_id = p.school_id AND a.id = p.assignment_id
+      LEFT JOIN fee_payment_reversals r ON r.school_id = p.school_id AND r.payment_id = p.id
+      WHERE p.school_id = ${schoolId}::uuid AND a.academic_year_id = ANY(${yearIds}::uuid[]) AND r.payment_id IS NULL
+      GROUP BY 1, 2 ORDER BY 1, 2`;
     return {
       totals,
+      byMonth,
       recentPayments: recent && recent.map((p) => ({ id: p.id, amount: p.amount.toFixed(2), currency: p.currency, paidOn: p.paidOn.toISOString().slice(0, 10), method: p.methodName, reversed: !!p.reversal, studentId: p.assignment.student.id, student: `${p.assignment.student.person.firstName} ${p.assignment.student.person.lastName}` })),
     };
   }
@@ -123,7 +132,9 @@ export class DashboardService {
     const unsubmitted = await db.$queryRaw<{ unit: string; registers: number; oldest: Date }[]>`
       SELECT u.name AS unit, COUNT(*)::int AS registers, MIN(r.date) AS oldest FROM attendance_registers r JOIN structure_units u ON u.school_id = r.school_id AND u.id = r.unit_id
       WHERE ${registers(schoolId, units, {}, sql`r.academic_year_id = ANY(${yearIds}::uuid[])`)} AND r.status IN ('DRAFT', 'REOPENED') GROUP BY u.id, u.name ORDER BY 3, 1 LIMIT 10`;
+    const trend = await attendanceByDay(db, schoolId, units, yearIds, date, TREND_DAYS);
     return {
+      trend: trend.map((d) => ({ date: d.date.toISOString().slice(0, 10), present: d.present, absent: d.absent, percentage: d.percentage === null ? null : Number(d.percentage) })),
       date, registers: figures.registers, present: figures.present, absent: figures.absent, notCounted: figures.notCounted, percentage: figures.percentage?.toFixed(1) ?? null,
       draftRegisters: open.registers, unmarked: figures.unmarked + open.unmarked,
       unsubmitted: unsubmitted.map((u) => ({ unit: u.unit, registers: u.registers, oldest: u.oldest.toISOString().slice(0, 10) })),

@@ -134,7 +134,7 @@ export function StaffForm({
               )}
             </div>
           ))}
-          {fields.extra && <p className="text-sm text-red-600">{fields.extra}</p>}
+          {fields.extra && <p className="text-sm text-destructive">{fields.extra}</p>}
           {canManage && (
             <div>
               <Button type="button" variant="secondary" onClick={() => setExtra((rows) => [...rows, { key: "", value: "" }])}>

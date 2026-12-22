@@ -160,6 +160,29 @@ export class ExamSupport {
     return found !== null;
   }
 
+  /**
+   * Whether the person is the class teacher of this class (or of a unit above it) for the examination's year: a teaching
+   * assignment with no subject. A class teacher approves and finalizes the results of their own class, in every subject.
+   */
+  async canOversee(client: Client, schoolId: string, scope: Scope, exam: ExamFacts, unitId: string) {
+    if (scope.all) return true;
+    const { up } = await this.relatedUnits(client, schoolId, unitId);
+    const on = await this.referenceDate(client, schoolId, exam);
+    const found = await client.teachingAssignment.findFirst({
+      where: {
+        schoolId, academicYearId: exam.academicYearId, unitId: { in: up }, startedOn: { lte: on }, OR: [{ endedOn: null }, { endedOn: { gte: on } }],
+        staff: { userId: scope.userId, status: 'ACTIVE' }, offeringId: null,
+      },
+      select: { id: true },
+    });
+    return found !== null;
+  }
+
+  /** Whether the person may see a subject's sheet and results: its subject teacher, or the teacher of the class. */
+  async canSee(client: Client, schoolId: string, scope: Scope, exam: ExamFacts, unitId: string, subjectId: string) {
+    return (await this.canWork(client, schoolId, scope, exam, unitId, subjectId)) || (await this.canOversee(client, schoolId, scope, exam, unitId));
+  }
+
   /** The (subject, units) pairs a person without the all-scope permission is limited to in lists, or null for everything. */
   async limitedPairs(client: Client, schoolId: string, scope: Scope): Promise<ScopePair[] | null> {
     if (scope.all) return null;
@@ -172,6 +195,16 @@ export class ExamSupport {
     for (const r of rows) {
       const { down } = await this.relatedUnits(client, schoolId, r.unitId);
       pairs.push({ subjectId: r.offering!.subjectId, unitIds: down });
+    }
+    // A class teacher also sees every subject taught in their class.
+    const classes = await client.teachingAssignment.findMany({
+      where: { schoolId, offeringId: null, OR: [{ endedOn: null }, { endedOn: { gte: day } }], staff: { userId: scope.userId, status: 'ACTIVE' } },
+      select: { unitId: true },
+    });
+    for (const c of classes) {
+      const { down } = await this.relatedUnits(client, schoolId, c.unitId);
+      const offered = await client.subjectOffering.findMany({ where: { schoolId, unitId: { in: down } }, select: { subjectId: true }, distinct: ['subjectId'] });
+      for (const o of offered) pairs.push({ subjectId: o.subjectId, unitIds: down });
     }
     return pairs;
   }

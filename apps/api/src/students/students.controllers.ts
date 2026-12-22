@@ -11,7 +11,7 @@ import { ProgressionService } from './progression.service.js';
 import { StudentDocumentsService } from './student-documents.service.js';
 import { StudentReportsService } from './student-reports.service.js';
 import {
-  documentListQuery, documentParams, documentUpdateSchema, documentUploadQuery, endEnrollmentSchema, enrollmentQuery, enrollSchema, guardianEndSchema,
+  documentListQuery, documentParams, documentUpdateSchema, documentUploadQuery, electivesSchema, endEnrollmentSchema, enrollmentQuery, enrollSchema, guardianEndSchema,
   guardianListQuery, guardianSchema, guardianUpdateSchema, historyQuery, idParams, peopleQuery, personParams, placementSchema, progressionQuery,
   progressionSchema, relationParams, reportQuery, studentQuery, studentSchema, studentStatusSchema, studentUpdateSchema,
 } from './student-schemas.js';
@@ -178,6 +178,12 @@ export class StudentsController {
 
   // --- Enrolment of one student ---
   @RequireSchoolPermission(P.ENROLLMENTS_READ)
+  @Get(':id/subjects')
+  subjects(@CurrentSchool() school: Ctx, @Param({ schema: idParams }) { id }: Id) {
+    return this.enrollments.subjects(school.schoolId, id);
+  }
+
+  @RequireSchoolPermission(P.ENROLLMENTS_READ)
   @Get(':id/enrollments')
   enrollmentHistory(@CurrentSchool() school: Ctx, @Param({ schema: idParams }) { id }: Id) {
     return this.enrollments.history(school.schoolId, id);
@@ -208,6 +214,13 @@ export class EnrollmentsController {
   @Patch('enrollments/:id')
   place(@CurrentSchool() school: Ctx, @CurrentAuth() auth: AuthContext, @Param({ schema: idParams }) { id }: Id, @Body({ schema: placementSchema }) body: z.infer<typeof placementSchema>) {
     return this.enrollments.place(school.schoolId, auth.user.id, id, body);
+  }
+
+  @RequireSchoolPermission(P.ENROLLMENTS_MANAGE)
+  @HttpCode(200)
+  @Post('enrollments/:id/electives')
+  electives(@CurrentSchool() school: Ctx, @CurrentAuth() auth: AuthContext, @Param({ schema: idParams }) { id }: Id, @Body({ schema: electivesSchema }) body: z.infer<typeof electivesSchema>) {
+    return this.enrollments.chooseElectives(school.schoolId, auth.user.id, id, body);
   }
 
   @RequireSchoolPermission(P.ENROLLMENTS_MANAGE)

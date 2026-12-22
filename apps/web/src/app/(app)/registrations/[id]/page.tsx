@@ -12,7 +12,7 @@ export const metadata = { title: "School registration · School Management" };
 
 export default function RegistrationPage(props: PageProps<"/registrations/[id]">) {
   return (
-    <main className="mx-auto w-full max-w-3xl flex-1 p-8">
+    <main className="page">
       <Suspense fallback={<p className="text-sm">Loading…</p>}>
         <Content params={props.params} />
       </Suspense>
@@ -41,10 +41,10 @@ async function Content({ params }: { params: Promise<{ id: string }> }) {
     <div className="flex flex-col gap-6">
       <div>
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-2xl font-semibold">{registration.name ?? "Untitled registration"}</h1>
+          <h1 className="page-title">{registration.name ?? "Untitled registration"}</h1>
           <Badge tone={stageTone(stage)}>{STAGES[stage]}</Badge>
         </div>
-        <p className="mt-1 text-sm text-foreground/70">{GUIDANCE[registration.status]}</p>
+        <p className="mt-1 text-sm text-muted-foreground">{GUIDANCE[registration.status]}</p>
       </div>
 
       {registration.status === "RETURNED" && registration.decisionReason && (

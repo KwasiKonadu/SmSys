@@ -14,7 +14,7 @@ export function CompleteSetup({ schoolId, ready }: { schoolId: string; ready: bo
         <Button disabled={!ready || busy !== null} onClick={() => run("complete", `/schools/${schoolId}/setup/complete`, { json: {} })}>
           {busy ? "Opening the school…" : "Finish setup and open the school"}
         </Button>
-        {!ready && <p className="mt-2 text-sm text-foreground/70">Available when every required item above is done.</p>}
+        {!ready && <p className="mt-2 text-sm text-muted-foreground">Available when every required item above is done.</p>}
       </div>
     </div>
   );

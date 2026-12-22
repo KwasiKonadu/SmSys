@@ -32,7 +32,7 @@ when signed in, `X-CSRF-Token`.
 
 | Method and path | Access | Purpose |
 | --- | --- | --- |
-| `POST /auth/login` | public, protected against guessing | `{ email, password }`. Returns `{ user, csrfToken }` and sets the cookie. `400` invalid input, `401` any failure (including a blocked account or address pair), `403` bad origin, `429` this client address made too many failed attempts (`Retry-After` seconds). |
+| `POST /auth/login` | public, protected against guessing | `{ email, password, school? }`; `school` is a school's slug, and without it only accounts with no school are found. Returns `{ user, csrfToken }` and sets the cookie. `400` invalid input, `401` any failure (including a blocked account or address pair), `403` bad origin, `429` this client address made too many failed attempts (`Retry-After` seconds). |
 | `POST /auth/logout` | signed in | Ends the session. `204`. |
 | `GET /auth/me` | signed in | `{ user, csrfToken }`. |
 | `GET /auth/me/access` | signed in | Platform roles and permissions, and each active school membership with its roles and permissions. |
@@ -121,7 +121,10 @@ was never explicitly ended is removed 7 days after it expires), and `login_failu
 
 ## Frontend
 
-- `/login`: the sign-in page. Validates input, shows server errors, follows a
+- `/<slug>/login`: a school's sign-in page, for its accounts only.
+- `/login`: the sign-in page for platform administrators and applicants. After a lapsed session, sign-out or
+  password change it passes a school user on to their school's page, remembered in the `school` cookie.
+  It validates input, shows server errors, follows a
   same-site `?next=` path, and shows a notice for `?reason=expired`.
 - `src/proxy.ts`: redirects visitors with no session cookie to `/login`. A
   convenience only.

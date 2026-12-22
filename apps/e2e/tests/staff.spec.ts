@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 import { type Actor, alertOf, approvedSchool, csrf, field, newActor, open, PDF, PNG, signUp, tag } from './support';
 
 /**
@@ -64,7 +64,7 @@ test.describe('staff records', () => {
     const { page } = owner;
     await open(page, base);
     const nav = page.getByRole('navigation', { name: 'School' });
-    for (const name of ['Staff', 'Departments', 'Teaching', 'Staff reports']) {
+    for (const name of ['Staff', 'Management', 'Teaching', 'Reports']) {
       await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
     }
     await nav.getByRole('link', { name: 'Staff', exact: true }).click();
@@ -139,18 +139,23 @@ test.describe('staff records', () => {
 
     await open(page, `${base}/staff`);
     await field(page, 'Search').fill('mensah');
-    await page.getByRole('button', { name: 'Apply filters' }).click();
+    await field(page, 'Search').press('Enter');
     await expect(table.getByRole('row')).toHaveCount(2); // header and one person
     await expect(personRow(page, 'Ama Mensah')).toBeVisible();
 
     await page.getByRole('link', { name: 'Clear filters' }).click();
     await field(page, 'Category').selectOption('NON_TEACHING');
+    // A choice applies on its own; wait for that before typing into the page it loads.
+    await page.waitForURL(/type=NON_TEACHING/);
+    await page.waitForLoadState('networkidle');
     await field(page, 'Search').fill('Boateng');
-    await page.getByRole('button', { name: 'Apply filters' }).click();
+    await field(page, 'Search').press('Enter');
     await expect(personRow(page, 'Kofi Boateng')).toBeVisible();
     await expect(page.getByText('Showing 1–1 of 1')).toBeVisible();
+    await expect(page).toHaveURL(/search=Boateng/);
+    await page.waitForLoadState('networkidle');
     await field(page, 'Search').fill('nobody at all');
-    await page.getByRole('button', { name: 'Apply filters' }).click();
+    await field(page, 'Search').press('Enter');
     await expect(page.getByText('No staff match these filters.')).toBeVisible();
   });
 });
@@ -290,47 +295,72 @@ test.describe('account, photograph and documents', () => {
 });
 
 test.describe('teaching assignments', () => {
-  test('assigns a teacher to a class and subjects, and a second teacher to the same subject', async () => {
+  const classes = (page: Page) => page.getByRole('table', { name: 'Classes' }).filter({ visible: true });
+  const courses = (page: Page) => page.getByRole('table', { name: 'Courses' }).filter({ visible: true });
+  /** Opens a course's panel from its row, and returns the panel. */
+  const openCourse = async (page: Page, name: string) => {
+    await courses(page).getByRole('row').filter({ hasText: name }).first().click();
+    return page.getByRole('dialog', { name }).filter({ visible: true });
+  };
+  const add = async (page: Page, button: string, teacher: string) => {
+    await page.getByRole('button', { name: button }).filter({ visible: true }).click();
+    const form = page.getByRole('form', { name: 'Add a teacher' });
+    await form.getByLabel('Teacher').selectOption({ label: teacher });
+    await Promise.all([page.waitForResponse((r) => r.url().includes('/teaching-assignments') && r.request().method() === 'POST'), form.getByRole('button', { name: 'Add', exact: true }).click()]);
+  };
+
+  test('lists the classes with their class teachers, and adds a class teacher from the row', async () => {
     const { page } = owner;
     await open(page, `${base}/teaching`);
     await expect(page.getByRole('heading', { name: 'Teaching', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Assign', exact: true })).toBeDisabled();
-
-    await field(page, 'Teacher').selectOption({ label: 'Ama Mensah' });
-    await page.getByLabel('Class teacher of 1A').check();
-    await page.getByLabel('Teaches Mathematics in 1A').check();
-    await page.getByLabel('Teaches Science in 1A').check();
-    await page.getByRole('button', { name: 'Assign', exact: true }).click();
-    await expect(page.getByText('3 assignment(s) added.')).toBeVisible();
-
-    // A second teacher on the same subject.
-    await field(page, 'Teacher').selectOption({ label: 'Pat01 Zulu' });
-    await page.getByLabel('Teaches Mathematics in 1A').check();
-    await page.getByRole('button', { name: 'Assign', exact: true }).click();
-    await expect(page.getByText('1 assignment(s) added.')).toBeVisible();
-
-    const classes = page.getByRole('list', { name: 'Classes' }).filter({ visible: true });
-    const maths = classes.getByRole('list', { name: 'Subjects in 1A' }).getByRole('listitem').filter({ hasText: 'Mathematics' });
-    await expect(maths).toContainText('Ama Mensah');
-    await expect(maths).toContainText('Pat01 Zulu');
-    await expect(classes).toContainText('Class teacher:');
-    await expect(classes.getByText('Ama Mensah').first()).toBeVisible();
-
-    // The same assignment twice is refused, with the reason.
-    await field(page, 'Teacher').selectOption({ label: 'Ama Mensah' });
-    await page.getByLabel('Teaches Mathematics in 1A').check();
-    await page.getByRole('button', { name: 'Assign', exact: true }).click();
-    await expect(alertOf(page).filter({ hasText: /already holds Mathematics in 1A/ })).toBeVisible();
+    await expect(classes(page).getByRole('row').filter({ hasText: '1A' })).toContainText('None yet');
+    await add(page, 'Add a class teacher: 1A', 'Ama Mensah');
+    await expect(classes(page).getByRole('row').filter({ hasText: '1A' })).toContainText('Ama Mensah');
   });
 
-  test('shows the same teaching by subject, and on the teacher\'s own profile', async () => {
+  test('lists the teachers, and gives one a class from the panel', async () => {
     const { page } = owner;
-    await open(page, `${base}/teaching`);
-    await page.getByRole('button', { name: 'By subject' }).click();
-    const subjects = page.getByRole('list', { name: 'Subjects' }).filter({ visible: true });
-    await expect(subjects.getByRole('list', { name: 'Where Mathematics is taught' })).toContainText('Pat01 Zulu');
-    await expect(subjects.getByRole('list', { name: 'Where Science is taught' })).toContainText('Ama Mensah');
+    await open(page, `${base}/teaching/teachers`);
+    const table = page.getByRole('table', { name: 'Teachers' }).filter({ visible: true });
+    await expect(table).toContainText('Ama Mensah');
+    await table.getByRole('row').filter({ hasText: 'Pat01 Zulu' }).first().click();
+    const panel = page.getByRole('dialog', { name: 'Pat01 Zulu' }).filter({ visible: true });
+    await page.getByRole('button', { name: 'Add a class: Pat01 Zulu' }).filter({ visible: true }).click();
+    const form = page.getByRole('form', { name: 'Add a class' });
+    await form.getByLabel('Class').selectOption({ label: '1A' });
+    await Promise.all([page.waitForResponse((r) => r.url().includes('/teaching-assignments') && r.request().method() === 'POST'), form.getByRole('button', { name: 'Add', exact: true }).click()]);
+    await expect(panel).toContainText('1A');
+    // Leave things as found for the tests that count open assignments.
+    await Promise.all([page.waitForResponse((r) => r.url().includes('/end') && r.request().method() === 'POST'), panel.getByRole('button', { name: 'End Pat01 Zulu 1A' }).click()]);
+  });
 
+  test('assigns teachers to a course from the panel listing its classes, and a second teacher to the same class', async () => {
+    const { page } = owner;
+    await open(page, `${base}/teaching/courses`);
+    await expect(courses(page)).toContainText('Mathematics');
+    let panel = await openCourse(page, 'Mathematics');
+    await expect(panel).toContainText('1A');
+    await add(page, 'Add a teacher: Mathematics in 1A', 'Ama Mensah');
+    await add(page, 'Add a teacher: Mathematics in 1A', 'Pat01 Zulu');
+    await expect(panel).toContainText('Ama Mensah');
+    await expect(panel).toContainText('Pat01 Zulu');
+
+    // The same assignment twice is refused, with the reason.
+    await page.getByRole('button', { name: 'Add a teacher: Mathematics in 1A' }).filter({ visible: true }).click();
+    await page.getByRole('form', { name: 'Add a teacher' }).getByLabel('Teacher').selectOption({ label: 'Ama Mensah' });
+    await page.getByRole('form', { name: 'Add a teacher' }).getByRole('button', { name: 'Add', exact: true }).click();
+    await expect(alertOf(page).filter({ hasText: /already holds Mathematics in 1A/ })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+
+    panel = await openCourse(page, 'Science');
+    await add(page, 'Add a teacher: Science in 1A', 'Ama Mensah');
+    await page.keyboard.press('Escape');
+    await expect(courses(page).getByRole('row').filter({ hasText: 'Mathematics' })).toContainText('Pat01 Zulu');
+  });
+
+  test('shows the teaching on the teacher\'s own profile', async () => {
+    const { page } = owner;
     await openProfile(page, 'Ama Mensah');
     const list = page.getByRole('list', { name: 'Teaching assignments' }).filter({ visible: true });
     await expect(list.getByRole('listitem')).toHaveCount(3);
@@ -341,18 +371,19 @@ test.describe('teaching assignments', () => {
 
   test('ends an assignment, keeps it in the record, and shows it when ended ones are included', async () => {
     const { page } = owner;
-    await open(page, `${base}/teaching`);
-    await page.getByRole('button', { name: 'End Pat01 Zulu Mathematics in 1A', exact: false }).first().click();
-    const maths = page.getByRole('list', { name: 'Subjects in 1A' }).filter({ visible: true }).getByRole('listitem').filter({ hasText: 'Mathematics' });
-    await expect(maths).not.toContainText('Pat01 Zulu');
-    await expect(maths).toContainText('Ama Mensah');
+    await open(page, `${base}/teaching/courses`);
+    let panel = await openCourse(page, 'Mathematics');
+    await panel.getByRole('button', { name: 'End Pat01 Zulu Mathematics in 1A' }).click();
+    await expect(panel).not.toContainText('Pat01 Zulu');
+    await expect(panel).toContainText('Ama Mensah');
+    await page.keyboard.press('Escape');
 
-    await page.getByLabel('Include ended assignments').check();
-    await page.getByRole('button', { name: 'Show', exact: true }).click();
+    await page.getByLabel('Include ended').check();
+    await page.waitForURL(/ended=1/);
     await page.waitForLoadState('networkidle');
-    const again = page.getByRole('list', { name: 'Subjects in 1A' }).filter({ visible: true }).getByRole('listitem').filter({ hasText: 'Mathematics' });
-    await expect(again).toContainText('Pat01 Zulu');
-    await expect(again.getByText('Ended', { exact: true })).toBeVisible();
+    panel = await openCourse(page, 'Mathematics');
+    await expect(panel).toContainText('Pat01 Zulu');
+    await expect(panel.getByText('Ended', { exact: true })).toBeVisible();
   });
 
   test('reviews an earlier academic year as history that cannot be changed', async () => {
@@ -364,8 +395,8 @@ test.describe('teaching assignments', () => {
 
     await open(page, `${base}/teaching?year=${current.id}&ended=1`);
     await expect(page.getByText(/is completed\. Its teaching is history/)).toBeVisible();
-    await expect(page.getByRole('form', { name: 'Assign a teacher' })).toHaveCount(0);
-    await expect(page.getByRole('list', { name: 'Subjects in 1A' }).filter({ visible: true })).toContainText('Ama Mensah');
+    await expect(classes(page)).toContainText('Ama Mensah');
+    await expect(page.getByRole('button', { name: /^Add a class teacher/ })).toHaveCount(0);
     await expect(page.getByRole('button', { name: /^End / })).toHaveCount(0);
   });
 });
@@ -400,7 +431,6 @@ test.describe('leaving and archiving', () => {
     await open(page, `${base}/staff?search=Pat03`);
     await expect(page.getByText('No staff match these filters.')).toBeVisible();
     await field(page, 'Status').selectOption('LEFT');
-    await page.getByRole('button', { name: 'Apply filters' }).click();
     await expect(personRow(page, 'Pat03 Zulu')).toBeVisible();
     await open(page, `${base}/staff/${teacher.id}`);
     await expect(page.getByRole('list', { name: 'History' }).filter({ visible: true })).toContainText('Pat03 Zulu');

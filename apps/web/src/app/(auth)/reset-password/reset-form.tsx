@@ -34,8 +34,8 @@ export function ResetForm() {
     if (Object.keys(found).length) return;
 
     setPending(true);
-    const result = await api("/auth/password/reset", { method: "POST", json: { token, password } });
-    if (result.ok) return router.replace("/login?reason=reset");
+    const result = await api<{ school: string | null }>("/auth/password/reset", { method: "POST", json: { token, password } });
+    if (result.ok) return router.replace(`${result.data.school ? `/${result.data.school}` : ""}/login?reason=reset`);
     setPending(false);
     if (result.error.code === "LINK_NOT_VALID") return setInvalid(true);
     setFormError(result.message);
@@ -46,7 +46,7 @@ export function ResetForm() {
     return (
       <Alert tone="error">
         This link is not valid, has already been used, or has expired.{" "}
-        <Link href="/forgot-password" className="underline">
+        <Link href="/forgot-password" className="link">
           Request a new one
         </Link>
         .
@@ -58,7 +58,7 @@ export function ResetForm() {
       {formError && <Alert tone="error">{formError}</Alert>}
       <TextField id="password" name="password" type="password" label="New password (12 characters or more)" autoComplete="new-password" autoFocus error={errors.password} />
       <TextField id="confirm" name="confirm" type="password" label="Confirm new password" autoComplete="new-password" error={errors.confirm} />
-      <p className="text-xs text-foreground/60">Changing your password signs you out everywhere.</p>
+      <p className="text-xs text-muted-foreground">Changing your password signs you out everywhere.</p>
       <Button type="submit" disabled={pending}>
         {pending ? "Saving…" : "Change password"}
       </Button>

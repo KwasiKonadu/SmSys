@@ -30,14 +30,14 @@ export function AttendanceSettingsPanel({ schoolId, settings, canManage }: { sch
             </Button>
           )}
         </div>
-        <p className="mt-3 text-sm text-foreground/70">School days: {settings.workingDays.map((d) => WEEKDAYS[d - 1]).join(", ")}. Change them in school settings.</p>
+        <p className="mt-3 text-sm text-muted-foreground">School days: {settings.workingDays.map((d) => WEEKDAYS[d - 1]).join(", ")}. Change them in school settings.</p>
       </Section>
 
       <Section title="Statuses" description="What a student can be marked as, and whether it counts as present, as absent, or not at all in percentages.">
-        <ul aria-label="Attendance statuses" className="divide-y divide-foreground/10 rounded-md border border-foreground/15">
+        <ul aria-label="Attendance statuses" className="divide-y divide-border panel">
           {settings.statuses.map((s) => (
             <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
-              <span><span className="font-medium">{s.name}</span>{s.description && <span className="text-foreground/70"> — {s.description}</span>}</span>
+              <span><span className="font-medium">{s.name}</span>{s.description && <span className="text-muted-foreground"> — {s.description}</span>}</span>
               <span className="flex items-center gap-2">
                 <Badge tone={countsTone(s.countsAs)}>{COUNTS_AS[s.countsAs]}</Badge>
                 <Badge tone={s.active ? "good" : "neutral"}>{s.active ? "In use" : "Switched off"}</Badge>
@@ -57,8 +57,8 @@ export function AttendanceSettingsPanel({ schoolId, settings, canManage }: { sch
       </Section>
 
       <Section title="Sessions" description="Named parts of the day, such as Morning and Afternoon. Used when attendance is taken by session.">
-        {settings.sessions.length === 0 ? <p className="text-sm text-foreground/70">No sessions yet.</p> : (
-          <ul aria-label="Attendance sessions" className="divide-y divide-foreground/10 rounded-md border border-foreground/15">
+        {settings.sessions.length === 0 ? <p className="text-sm text-muted-foreground">No sessions yet.</p> : (
+          <ul aria-label="Attendance sessions" className="divide-y divide-border panel">
             {settings.sessions.map((s) => (
               <li key={s.id} className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
                 <span>{s.name}</span>
@@ -79,8 +79,8 @@ export function AttendanceSettingsPanel({ schoolId, settings, canManage }: { sch
       </Section>
 
       <Section title="Days without school" description="Holidays and other days no register can be opened for. Working days come from school settings.">
-        {settings.closures.length === 0 ? <p className="text-sm text-foreground/70">No days recorded.</p> : (
-          <ul aria-label="Closed days" className="divide-y divide-foreground/10 rounded-md border border-foreground/15">
+        {settings.closures.length === 0 ? <p className="text-sm text-muted-foreground">No days recorded.</p> : (
+          <ul aria-label="Closed days" className="divide-y divide-border panel">
             {settings.closures.map((c) => (
               <li key={c.id} className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
                 <span>{dateOnly(c.date)} — {c.reason}</span>

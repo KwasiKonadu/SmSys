@@ -204,7 +204,8 @@ export class SubjectsService {
           requirement: input.requirement,
         });
       }
-      return { added: added.length, alreadyOffered: existing.size };
+      const offerings = await tx.subjectOffering.findMany({ where: { schoolId, subjectId, unitId: { in: ids } }, select: { id: true, unitId: true } });
+      return { added: added.length, alreadyOffered: existing.size, offerings };
     });
   }
 

@@ -28,5 +28,5 @@ export function proxy(request: NextRequest) {
 export const config = {
   // Everything except the public pages (sign in, register, invitation, unsubscribe, password recovery, email
   // verification), the push worker, the API proxy and framework assets.
-  matcher: ["/((?!login|register|invitation|unsubscribe|forgot-password|reset-password|verify-email|sw\\.js|api|_next/static|_next/image|favicon.ico).*)"],
+  matcher: ["/((?!login|register|invitation|unsubscribe|forgot-password|reset-password|verify-email|sw\\.js|smsyslogo\\.svg|icon\\.svg|apple-icon\\.png|api|_next/static|_next/image).*)"],
 };

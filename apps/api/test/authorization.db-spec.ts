@@ -1,3 +1,4 @@
+import request from 'supertest';
 import { Controller, Get } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type pg from 'pg';
@@ -11,6 +12,7 @@ import {
   login,
   type Session,
   truncateAll,
+  ORIGIN,
 } from './support/test-app.js';
 
 const { PLATFORM_ROLES_READ, SCHOOL_ROLES_READ, SCHOOL_MEMBERS_READ } = AccessPermissions;
@@ -66,7 +68,6 @@ describe('Authorization and tenant isolation', () => {
     await fixtures.schoolMember(users.alice.id, schoolA.id, admin);
     await fixtures.schoolMember(users.bob.id, schoolA.id, [SCHOOL_MEMBERS_READ]);
     await fixtures.schoolMember(users.carol.id, schoolA.id, admin);
-    await fixtures.schoolMember(users.carol.id, schoolB.id, [SCHOOL_MEMBERS_READ]);
     const erin = await fixtures.schoolMember(users.erin.id, schoolA.id, admin);
     await prisma.schoolMembership.update({ where: { id: erin.id }, data: { status: 'SUSPENDED' } });
     await fixtures.platformRole(users.pat.id, [PLATFORM_ROLES_READ], 'platform_admin');
@@ -167,11 +168,11 @@ describe('Authorization and tenant isolation', () => {
       const { schoolA, schoolB, sessions } = await setup();
 
       const inA = await get(app, `/schools/${schoolA.id}/members`, sessions.carol).expect(200);
-      const inB = await get(app, `/schools/${schoolB.id}/members`, sessions.carol).expect(200);
+      const inB = await get(app, `/schools/${schoolB.id}/members`, await login(app, 'frank@example.test')).expect(200);
 
       const names = (body: { user: { fullName: string } }[]) => body.map((m) => m.user.fullName).sort();
       expect(names(inA.body)).toEqual(['Alice', 'Bob', 'Carol', 'Erin']);
-      expect(names(inB.body)).toEqual(['Carol', 'Frank']);
+      expect(names(inB.body)).toEqual(['Frank']);
     });
 
     it("refuses another school's resources to a user who only belongs elsewhere", async () => {
@@ -182,12 +183,32 @@ describe('Authorization and tenant isolation', () => {
       await get(app, `/schools/${schoolA.id}/members`, sessions.alice).expect(200);
     });
 
-    it('judges a multi-school user separately in each school', async () => {
-      const { schoolA, schoolB, sessions } = await setup();
+    it('keeps one account to one school: the database refuses a second membership', async () => {
+      const { schoolA, schoolB, users, sessions } = await setup();
 
+      await expect(fixtures.membership(users.carol.id, schoolB.id)).rejects.toThrow();
       await get(app, `/schools/${schoolA.id}/roles`, sessions.carol).expect(200);
-      await get(app, `/schools/${schoolB.id}/roles`, sessions.carol).expect(403);
-      await get(app, `/schools/${schoolB.id}/members`, sessions.carol).expect(200);
+      await get(app, `/schools/${schoolB.id}/members`, sessions.carol).expect(404);
+    });
+
+    it('treats the same address at two schools as two unrelated accounts', async () => {
+      const { schoolA, schoolB } = await setup();
+      const address = 'same@example.test';
+      const signIn = (school: string | undefined, password: string) =>
+        request(app.getHttpServer()).post('/auth/login').set('Origin', ORIGIN).send({ email: address, password, school });
+      const inA = await fixtures.user({ email: address, password: 'First-School-Password-1!', schoolId: schoolA.id });
+      const inB = await fixtures.user({ email: address, password: 'Second-School-Password-2!', schoolId: schoolB.id });
+      await fixtures.schoolMember(inA.id, schoolA.id, [SCHOOL_MEMBERS_READ]);
+      await fixtures.schoolMember(inB.id, schoolB.id, [SCHOOL_MEMBERS_READ]);
+
+      const first = await signIn(schoolA.slug, 'First-School-Password-1!').expect(200);
+      expect(first.body.user.id).toBe(inA.id);
+      expect((await signIn(schoolB.slug, 'Second-School-Password-2!').expect(200)).body.user.id).toBe(inB.id);
+      // Neither password opens the other school, and neither account exists at the platform's own sign-in.
+      await signIn(schoolB.slug, 'First-School-Password-1!').expect(401);
+      await signIn(schoolA.slug, 'Second-School-Password-2!').expect(401);
+      await signIn(undefined, 'First-School-Password-1!').expect(401);
+      await signIn('no-such-school', 'First-School-Password-1!').expect(401);
     });
 
     it('ignores a school id supplied anywhere other than the path', async () => {
@@ -202,17 +223,14 @@ describe('Authorization and tenant isolation', () => {
     });
 
     it('lists only the signed-in user’s own active schools', async () => {
-      const { schoolA, schoolB, sessions } = await setup();
+      const { schoolA, sessions } = await setup();
 
       const carol = (await get(app, '/auth/me/access', sessions.carol).expect(200)).body;
       const alice = (await get(app, '/auth/me/access', sessions.alice).expect(200)).body;
       const erin = (await get(app, '/auth/me/access', sessions.erin).expect(200)).body;
       const dave = (await get(app, '/auth/me/access', sessions.dave).expect(200)).body;
 
-      expect(carol.schools.map((s: { school: { id: string } }) => s.school.id).sort()).toEqual([schoolA.id, schoolB.id].sort());
-      expect(carol.schools.find((s: { school: { id: string } }) => s.school.id === schoolB.id).permissions).toEqual([
-        SCHOOL_MEMBERS_READ,
-      ]);
+      expect(carol.schools.map((s: { school: { id: string } }) => s.school.id)).toEqual([schoolA.id]);
       expect(alice.schools).toHaveLength(1);
       expect(erin.schools).toEqual([]);
       expect(dave.schools).toEqual([]);

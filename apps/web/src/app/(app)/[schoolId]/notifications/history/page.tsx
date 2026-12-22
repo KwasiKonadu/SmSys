@@ -1,7 +1,8 @@
+import { ToolbarControls } from "@/components/shell/toolbar";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
-import { Pager } from "@/components/notifications/pager";
+import { Pager } from "@/components/ui/pager";
 import { CHANNEL_LABELS, REASON_LABELS, STATUS_LABELS, statusTone, type DeliveryRow } from "@/components/notifications/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -11,6 +12,7 @@ import { TextField } from "@/components/ui/text-field";
 import { schoolPermissions } from "@/lib/school";
 import { serverGet } from "@/lib/server-api";
 import { Moment } from "@/components/moment";
+import { ClickableRow } from "@/components/ui/clickable-row";
 
 export const metadata = { title: "Delivery history · School Management" };
 
@@ -19,7 +21,7 @@ const FILTERS = ["eventType", "recipient", "channel", "status", "from", "to"] as
 
 export default function HistoryPage(props: PageProps<"/[schoolId]/notifications/history">) {
   return (
-    <main className="mx-auto w-full max-w-5xl flex-1 p-8">
+    <main className="page">
       <Suspense fallback={<p className="text-sm">Loading…</p>}><Content params={props.params} search={props.searchParams} /></Suspense>
     </main>
   );
@@ -41,32 +43,33 @@ async function Content({ params, search }: { params: Promise<{ schoolId: string 
 
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-2xl font-semibold">Delivery history</h1>
-      <form method="get" action={base} aria-label="Filters" className="grid items-end gap-3 sm:grid-cols-3">
-        <TextField id="recipient" name="recipient" label="Recipient name" defaultValue={value("recipient")} />
-        <SelectField id="channel" name="channel" label="Channel" placeholder="Any" options={CHANNEL_LABELS} defaultValue={value("channel")} />
-        <SelectField id="status" name="status" label="Status" placeholder="Any" options={STATUS_LABELS} defaultValue={value("status")} />
+      <h1 className="page-title">Delivery history</h1>
+      <form method="get" action={base} aria-label="Filters" className="data-toolbar">
+        <TextField id="recipient" name="recipient" label="Recipient name" placeholder="Recipient name" defaultValue={value("recipient")} />
+        <SelectField id="channel" name="channel" label="Channel" placeholder="All channels" options={CHANNEL_LABELS} defaultValue={value("channel")} />
+        <SelectField id="status" name="status" label="Status" placeholder="All statuses" options={STATUS_LABELS} defaultValue={value("status")} />
         <TextField id="from" name="from" type="date" label="From" defaultValue={value("from")} />
         <TextField id="to" name="to" type="date" label="To" defaultValue={value("to")} />
-        <TextField id="eventType" name="eventType" label="Event code" hint="For example attendance.absent" defaultValue={value("eventType")} />
+        <TextField id="eventType" name="eventType" label="Event code" placeholder="Event code" hint="For example attendance.absent" defaultValue={value("eventType")} />
         <div><Button type="submit" variant="secondary">Apply filters</Button></div>
-      </form>
+      <ToolbarControls />
+</form>
       <Section title="Deliveries" description={`${data.total} in total, newest first.`}>
-        {data.items.length === 0 ? <p className="text-sm text-foreground/70">No deliveries match.</p> : (
+        {data.items.length === 0 ? <p className="text-sm text-muted-foreground">No deliveries match.</p> : (
           <table aria-label="Deliveries" className="w-full text-left text-sm">
             <thead><tr><th className="py-2 font-medium">Created</th><th className="py-2 font-medium">Event</th><th className="py-2 font-medium">Recipient</th><th className="py-2 font-medium">Channel</th><th className="py-2 font-medium">Status</th><th /></tr></thead>
-            <tbody className="divide-y divide-foreground/10">
+            <tbody className="divide-y divide-border">
               {data.items.map((d) => (
-                <tr key={d.id}>
+                <ClickableRow key={d.id} href={`${base}/${d.id}`}>
                   <td className="py-2"><Moment value={d.createdAt} /></td><td className="py-2">{d.eventLabel}</td><td className="py-2">{d.recipientName}</td><td className="py-2">{CHANNEL_LABELS[d.channel]}</td>
-                  <td className="py-2"><Badge tone={statusTone(d.status)}>{STATUS_LABELS[d.status]}</Badge>{(d.skipReason ?? d.failureCategory) && <span className="block text-foreground/70">{REASON_LABELS[(d.skipReason ?? d.failureCategory)!] ?? "See details"}</span>}</td>
-                  <td className="py-2"><Link className="underline" href={`${base}/${d.id}`}>Details</Link></td>
-                </tr>
+                  <td className="py-2"><Badge tone={statusTone(d.status)}>{STATUS_LABELS[d.status]}</Badge>{(d.skipReason ?? d.failureCategory) && <span className="block text-muted-foreground">{REASON_LABELS[(d.skipReason ?? d.failureCategory)!] ?? "See details"}</span>}</td>
+                  <td className="py-2"><Link className="link" href={`${base}/${d.id}`}>Details</Link></td>
+                </ClickableRow>
               ))}
             </tbody>
           </table>
         )}
-        <Pager page={data.page} pageSize={data.pageSize} total={data.total} href={(p) => `${base}?${filters}&page=${p}`} />
+        {data.total > data.pageSize && <Pager page={data.page} pageSize={data.pageSize} total={data.total} href={(p) => `${base}?${filters}&page=${p}`} />}
       </Section>
     </div>
   );

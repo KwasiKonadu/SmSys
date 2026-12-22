@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { Breadcrumb } from "@/components/ui/breadcrumb";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { RegisterSheet } from "@/components/attendance/register-sheet";
@@ -11,7 +11,7 @@ export const metadata = { title: "Register · School Management" };
 
 export default function RegisterPage(props: PageProps<"/[schoolId]/attendance/registers/[registerId]">) {
   return (
-    <main className="mx-auto w-full max-w-5xl flex-1 p-8">
+    <main className="page">
       <Suspense fallback={<p className="text-sm">Loading…</p>}><Content params={props.params} /></Suspense>
     </main>
   );
@@ -30,7 +30,7 @@ async function Content({ params }: { params: Promise<{ schoolId: string; registe
   if (register.status !== "ok" || settings.status !== "ok") notFound();
   return (
     <div className="flex flex-col gap-4">
-      <p className="text-sm"><Link className="underline" href={`/${schoolId}/attendance`}>← Attendance</Link></p>
+      <Breadcrumb items={[{ label: "Attendance", href: `/${schoolId}/attendance` }, { label: "Register" }]} />
       <RegisterSheet
         schoolId={schoolId} register={register.data} statuses={settings.data.statuses} corrections={corrections?.status === "ok" ? corrections.data.items : []}
         access={{ mark: can.has("school.attendance.mark"), submit: can.has("school.attendance.submit"), correct: can.has("school.attendance.correct"), reopen: can.has("school.attendance.reopen") }}

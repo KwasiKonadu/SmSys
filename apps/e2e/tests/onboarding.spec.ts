@@ -35,8 +35,10 @@ for (const [index, { label, size }] of VIEWPORTS.entries()) {
     await panel.getByRole('button', { name: 'Add school' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
     // The link can be fetched again from the list.
-    await page.getByRole('row').filter({ hasText: name }).getByRole('button', { name: 'Get invitation link' }).click();
+    await page.getByRole('button', { name: `Actions for ${name}` }).click();
+    await page.getByRole('button', { name: 'Get invitation link' }).filter({ visible: true }).click();
     const link = await page.getByLabel('Invitation link for Akua Head').inputValue();
+    await page.getByRole('dialog').filter({ visible: true }).getByRole('button', { name: 'Close' }).click();
     await expect(page.getByRole('table', { name: 'Schools' }).getByRole('row').filter({ hasText: name })).toContainText('Not yet accepted');
     await fitsTheScreen(page);
 
@@ -47,7 +49,7 @@ for (const [index, { label, size }] of VIEWPORTS.entries()) {
     await head.getByLabel(/Confirm/).fill(PASSWORD);
     await head.getByRole('button', { name: 'Create my account and take up the school' }).click();
     // Straight in: no second sign-in and, with email available in this run, only the address left to verify.
-    await expect(head.getByRole('button', { name: 'Sign out' })).toBeVisible();
+    await expect(head.getByRole('button', { name: 'Account menu' })).toBeVisible();
     await verifyEmail(head, email);
     await head.goto(`/${slug}`);
     await expect(head.getByRole('navigation', { name: 'School' })).toBeVisible();

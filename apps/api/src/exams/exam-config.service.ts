@@ -3,7 +3,7 @@ import { Prisma } from '../generated/prisma/client.js';
 import { bandProblems } from './exam-calculation.js';
 import { conflict, FROZEN_YEAR_STATUSES, invalid, isoDate, notFound, toDate } from '../school-config/config-support.js';
 import { uniqueViolation } from '../staff/staff-support.js';
-import type { BandInput, ComponentInput, ExamInput, ExamUpdate } from './exam-schemas.js';
+import type { BandInput, ComponentInput, ExamInput, ExamTypeInput, ExamUpdate } from './exam-schemas.js';
 import { ExamSupport } from './exam-support.js';
 
 type Tx = Prisma.TransactionClient;
@@ -57,6 +57,7 @@ export class ExamConfigService {
       where: { schoolId, ...(id ? { id } : {}) }, orderBy: { name: 'asc' },
       include: { versions: { orderBy: { version: 'desc' }, include: { bands: { orderBy: { minScore: 'asc' } } } }, _count: { select: { examinations: true } } },
     });
+    const standard = await this.standardGrades(client, schoolId);
     return systems.map((g) => {
       const shape = (v: (typeof g.versions)[number]) => ({
         id: v.id, version: v.version, note: v.note, createdAt: v.createdAt.toISOString(),
@@ -65,8 +66,14 @@ export class ExamConfigService {
           gradePoints: b.gradePoints?.toFixed(2) ?? null, remark: b.remark,
         })),
       });
-      return { id: g.id, name: g.name, description: g.description, active: g.active, examinationCount: g._count.examinations, current: g.versions[0] ? shape(g.versions[0]) : null, versions: g.versions.map(shape) };
+      return { id: g.id, name: g.name, description: g.description, active: g.active, standard: g.id === standard, examinationCount: g._count.examinations, current: g.versions[0] ? shape(g.versions[0]) : null, versions: g.versions.map(shape) };
     });
+  }
+
+  /** The grades every examination uses unless another is named: the newest active set that has bands. */
+  private async standardGrades(client: Tx | typeof this.s.prisma, schoolId: string) {
+    const row = await client.gradingSystem.findFirst({ where: { schoolId, active: true, versions: { some: {} } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { id: true } });
+    return row?.id ?? null;
   }
 
   async gradingSystems(schoolId: string) {
@@ -135,6 +142,57 @@ export class ExamConfigService {
     return this.gradingSystem(schoolId, id);
   }
 
+  // --- Exam types ---
+
+  async types(schoolId: string) {
+    const rows = await this.s.prisma.examType.findMany({ where: { schoolId, active: true }, orderBy: { name: 'asc' }, include: { components: { orderBy: { sortOrder: 'asc' } } } });
+    return {
+      items: rows.map((t) => ({
+        id: t.id, name: t.name, absentPolicy: t.absentPolicy,
+        components: t.components.map((c) => ({ name: c.name, maxScore: c.maxScore.toFixed(2), weight: c.weight.toFixed(2) })),
+      })),
+    };
+  }
+
+  async saveType(schoolId: string, actorUserId: string, input: ExamTypeInput, id?: string) {
+    const total = input.components.reduce((sum, c) => sum.plus(c.weight), new Prisma.Decimal(0));
+    if (!total.eq(100)) throw invalid('components', `The weights total ${total.toFixed(2)}; they must total 100`);
+    if (new Set(input.components.map((c) => this.s.nameKey(c.name))).size !== input.components.length) throw invalid('components', 'Two parts have the same name');
+    try {
+      await this.s.write(schoolId, async (tx) => {
+        const data = { name: input.name, nameKey: this.s.nameKey(input.name), absentPolicy: input.absentPolicy, active: true };
+        let typeId = id;
+        if (typeId) {
+          if (!(await tx.examType.findFirst({ where: { id: typeId, schoolId, active: true } }))) throw notFound('Exam type');
+          await tx.examType.update({ where: { id: typeId }, data });
+          await tx.examTypeComponent.deleteMany({ where: { schoolId, examTypeId: typeId } });
+        } else {
+          // A removed type that examinations still point to gives up its row, and its name, to a new one of that name.
+          const removed = await tx.examType.findFirst({ where: { schoolId, nameKey: data.nameKey, active: false } });
+          if (removed) await tx.examTypeComponent.deleteMany({ where: { schoolId, examTypeId: removed.id } });
+          typeId = removed ? (await tx.examType.update({ where: { id: removed.id }, data })).id : (await tx.examType.create({ data: { schoolId, ...data } })).id;
+        }
+        await tx.examTypeComponent.createMany({ data: input.components.map((c, i) => ({ schoolId, examTypeId: typeId, name: c.name, maxScore: c.maxScore, weight: c.weight, sortOrder: i + 1 })) });
+        await this.s.record(tx, 'EXAM_CONFIGURATION_CHANGED', schoolId, actorUserId, { action: id ? 'type_updated' : 'type_created', examTypeId: typeId, name: input.name });
+      });
+    } catch (error) {
+      throw uniqueViolation(error, 'EXAM_TYPE_EXISTS', 'An exam type with that name already exists');
+    }
+    return this.types(schoolId);
+  }
+
+  /** Examinations already made keep their own parts; a type one of them used is hidden rather than lost. */
+  async removeType(schoolId: string, id: string, actorUserId: string) {
+    await this.s.write(schoolId, async (tx) => {
+      const type = await tx.examType.findFirst({ where: { id, schoolId, active: true }, include: { _count: { select: { examinations: true } } } });
+      if (!type) throw notFound('Exam type');
+      if (type._count.examinations) await tx.examType.update({ where: { id }, data: { active: false } });
+      else await tx.examType.delete({ where: { id } });
+      await this.s.record(tx, 'EXAM_CONFIGURATION_CHANGED', schoolId, actorUserId, { action: 'type_removed', examTypeId: id, name: type.name });
+    });
+    return this.types(schoolId);
+  }
+
   // --- Examinations ---
 
   async list(schoolId: string, q: { academicYearId?: string; academicPeriodId?: string; status?: 'DRAFT' | 'ACTIVE' | 'CLOSED' }) {
@@ -180,8 +238,9 @@ export class ExamConfigService {
     const exam = await client.examination.findFirst({ where: { id, schoolId }, include: { units: true, subjects: true, components: { include: { subjects: true } } } });
     if (!exam) return problems;
     if (exam.units.length === 0) problems.push('Choose at least one class or unit');
-    if (!exam.gradingSystemId) problems.push('Choose a grading system');
-    else if (!(await this.s.latestVersion(client, schoolId, exam.gradingSystemId))) problems.push('The grading system has no bands');
+    const grades = exam.gradingSystemId ?? (await this.standardGrades(client, schoolId));
+    if (!grades) problems.push('Set up your grades first');
+    else if (!(await this.s.latestVersion(client, schoolId, grades))) problems.push('The grading system has no bands');
     if (exam.components.length === 0) problems.push('Add at least one assessment component');
     let subjectIds = exam.subjects.map((x) => x.subjectId);
     if (subjectIds.length === 0 && exam.units.length > 0) {
@@ -247,17 +306,23 @@ export class ExamConfigService {
         if (startsOn < year.startDate || endsOn > year.endDate) throw invalid('startsOn', `The dates must fall within ${year.name}`);
         await this.checkScope(tx, schoolId, year.id, input.unitIds, input.subjectIds);
         await this.checkGrading(tx, schoolId, input.gradingSystemId);
+        const type = input.examTypeId ? await tx.examType.findFirst({ where: { id: input.examTypeId, schoolId, active: true }, include: { components: { orderBy: { sortOrder: 'asc' } } } }) : null;
+        if (input.examTypeId && !type) throw invalid('examTypeId', 'Choose one of the school\'s exam types');
+        const name = input.name ?? `${type!.name}, ${period?.name ?? year.name}`;
         const row = await tx.examination.create({
           data: {
-            schoolId, academicYearId: year.id, academicPeriodId: period?.id ?? null, name: input.name, nameKey: this.s.nameKey(input.name), description: input.description ?? null,
-            startsOn, endsOn, gradingSystemId: input.gradingSystemId ?? null, absentPolicy: input.absentPolicy, createdByUserId: actorUserId,
+            schoolId, academicYearId: year.id, academicPeriodId: period?.id ?? null, examTypeId: type?.id ?? null, name, nameKey: this.s.nameKey(name), description: input.description ?? null,
+            startsOn, endsOn, gradingSystemId: input.gradingSystemId ?? (await this.standardGrades(tx, schoolId)), absentPolicy: input.absentPolicy ?? type?.absentPolicy ?? 'INCOMPLETE', createdByUserId: actorUserId,
           },
         });
         id = row.id;
         await tx.examinationUnit.createMany({ data: input.unitIds.map((unitId) => ({ schoolId, examinationId: row.id, unitId })) });
         await tx.examinationSubject.createMany({ data: input.subjectIds.map((subjectId) => ({ schoolId, examinationId: row.id, subjectId })) });
         let copied = 0;
-        if (input.copyComponentsFrom) {
+        if (type && !input.copyComponentsFrom) {
+          await tx.examComponent.createMany({ data: type.components.map((c) => ({ schoolId, examinationId: row.id, name: c.name, nameKey: this.s.nameKey(c.name), maxScore: c.maxScore, weight: c.weight, sortOrder: c.sortOrder })) });
+          copied = type.components.length;
+        } else if (input.copyComponentsFrom) {
           const source = await tx.examComponent.findMany({ where: { schoolId, examinationId: input.copyComponentsFrom }, include: { subjects: true } });
           if (source.length === 0 && !(await tx.examination.findFirst({ where: { id: input.copyComponentsFrom, schoolId } }))) throw invalid('copyComponentsFrom', 'Choose an examination of this school');
           for (const c of source) {
@@ -341,6 +406,8 @@ export class ExamConfigService {
         if (exam.status === 'ACTIVE') throw conflict('EXAM_ALREADY_ACTIVE', 'This examination is already active');
         if ((FROZEN_YEAR_STATUSES as readonly string[]).includes(exam.academicYear.status)) throw conflict('ACADEMIC_YEAR_LOCKED', `${exam.academicYear.name} is ${exam.academicYear.status.toLowerCase()}`);
         if (exam.status === 'DRAFT') {
+          // Made before the school had grades: it takes them now.
+          if (!exam.gradingSystemId) await tx.examination.update({ where: { id }, data: { gradingSystemId: await this.standardGrades(tx, schoolId) } });
           const problems = await this.structureProblems(tx, schoolId, id);
           if (problems.length > 0) throw new BadRequestException({ statusCode: 400, error: 'Bad Request', code: 'EXAM_STRUCTURE_INVALID', message: problems.map((p) => `examination: ${p}`), problems });
         }

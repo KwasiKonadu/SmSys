@@ -27,6 +27,13 @@ export interface AttendanceFigures { registers: number; eligible: number; presen
 /** The totals behind the grouped reports and the dashboard. */
 export const attendanceFigures = async (db: Db, where: Prisma.Sql) => (await db.$queryRaw<AttendanceFigures[]>`SELECT ${FIGURES} FROM ${ENTRIES} WHERE ${where}`)[0];
 
+/** The last `days` days that have a submitted register, oldest first. */
+export const attendanceByDay = async (db: Db, schoolId: string, units: string[] | null, yearIds: string[], to: string, days: number) =>
+  (await db.$queryRaw<{ date: Date; present: number; absent: number; percentage: Prisma.Decimal | null }[]>`
+    SELECT r.date, ${PRESENT}::int AS "present", ${ABSENT}::int AS "absent", ${attendancePercentage(PRESENT, ABSENT)} AS "percentage" FROM ${ENTRIES}
+    WHERE ${and(registers(schoolId, units, { to }, sql`r.academic_year_id = ANY(${yearIds}::uuid[])`), COUNTED)}
+    GROUP BY r.date ORDER BY r.date DESC LIMIT ${days}`).reverse();
+
 const DEFINITION = 'Attendance % is present ÷ (present + absent). Statuses that are not counted and unmarked students are left out. A missing register is not an absence.';
 
 async function figureSummary(ctx: ReportContext, where: Prisma.Sql) {

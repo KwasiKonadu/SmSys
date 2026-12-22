@@ -172,7 +172,7 @@ test.describe('platform screens for people who are not platform administrators',
     await expect(nav.getByRole('link', { name: 'Schools' })).toBeVisible();
     await expect(nav.getByRole('link', { name: 'Registrations' })).toBeVisible();
     await nav.getByRole('link', { name: 'Registrations' }).click();
-    await expect(page.getByRole('heading', { name: 'Schools and registrations' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Registrations', level: 1 })).toBeVisible();
     await page.goto('/platform/schools/new');
     await expect(page.getByRole('heading', { name: 'Register a school', level: 1 })).toBeVisible();
   });

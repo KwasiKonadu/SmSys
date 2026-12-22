@@ -89,7 +89,7 @@ export function DocumentsPanel({
       {error && <Alert tone="error">{error}</Alert>}
 
       {registration.requirements.length === 0 && (
-        <p className="text-sm text-foreground/70">
+        <p className="text-sm text-muted-foreground">
           Documents are optional. A registration certificate or identification helps the platform team check the school.
         </p>
       )}
@@ -106,19 +106,19 @@ export function DocumentsPanel({
       </ul>
 
       {documents.length === 0 ? (
-        <p className="text-sm text-foreground/70">No documents have been uploaded.</p>
+        <p className="text-sm text-muted-foreground">No documents have been uploaded.</p>
       ) : (
-        <ul className="divide-y divide-foreground/10 rounded-md border border-foreground/15">
+        <ul className="divide-y divide-border panel">
           {documents.map((doc) => (
             <li key={doc.id} className={`flex flex-col gap-2 px-4 py-3 ${doc.removedAt ? "opacity-60" : ""}`}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <p className="text-sm font-medium">{DOCUMENT_TYPES[doc.type] ?? doc.typeLabel}</p>
                   <p className="text-sm">
-                    <a href={`/api${base}/documents/${doc.id}/content`} className="underline" download>
+                    <a href={`/api${base}/documents/${doc.id}/content`} className="link" download>
                       {doc.fileName}
                     </a>{" "}
-                    <span className="text-foreground/60">
+                    <span className="text-muted-foreground">
                       · {formatSize(doc.sizeBytes)} · {formatDate(doc.uploadedAt)}
                       {doc.uploadedBy ? ` · ${doc.uploadedBy}` : ""}
                     </span>
@@ -134,7 +134,7 @@ export function DocumentsPanel({
                 </div>
               </div>
               {doc.reviewNote && (
-                <p className="text-sm text-foreground/70">
+                <p className="text-sm text-muted-foreground">
                   Review note{doc.reviewedBy ? ` (${doc.reviewedBy})` : ""}: {doc.reviewNote}
                 </p>
               )}
@@ -150,7 +150,7 @@ export function DocumentsPanel({
                         placeholder="What is wrong with it?"
                         value={rejecting.note}
                         onChange={(e) => setRejecting({ id: doc.id, note: e.target.value })}
-                        className="h-8 min-w-60 rounded-md border border-foreground/25 bg-transparent px-2 text-sm"
+                        className="h-8 min-w-60 px-2 text-sm"
                       />
                       <Button className="h-8 px-3" onClick={() => review(doc, "REJECTED", rejecting.note.trim())}>
                         Confirm rejection
@@ -175,7 +175,7 @@ export function DocumentsPanel({
         <form onSubmit={upload} className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
           <SelectField id="document-type" label="Add a document" options={DOCUMENT_TYPES} value={type} onChange={(e) => setType(e.target.value)} placeholder="What is it?" />
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="document-file" className="text-sm font-medium">
+            <label htmlFor="document-file" className="text-xs font-medium text-muted-foreground">
               File (PDF, PNG or JPEG, up to 5 MB)
             </label>
             <input id="document-file" ref={fileInput} type="file" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" className="text-sm" />

@@ -22,6 +22,7 @@ for (const [device, viewport] of [['desktop', { width: 1280, height: 800 }], ['p
       await open(page, '/account');
       await expect(page.getByText('Verified.', { exact: true })).toBeVisible();
       await fitsTheScreen(page);
+      await page.getByRole('button', { name: 'Account menu' }).click();
       await page.getByRole('button', { name: 'Sign out' }).click();
       // Recovery is for people with no session at all, so wait until there is none.
       await expect(page).toHaveURL(/\/login/);
@@ -120,7 +121,7 @@ test('the primary administrator hands the school over to a colleague who accepts
   await field(colleague.page, 'Choose a password (12 characters or more)').fill(PASSWORD);
   await field(colleague.page, 'Confirm password').fill(PASSWORD);
   await colleague.page.getByRole('button', { name: 'Create my account and join the school' }).click();
-  await expect(colleague.page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  await expect(colleague.page.getByRole('button', { name: 'Account menu' })).toBeVisible();
 
   // Not offered the school until they have verified their address.
   await open(owner, `${base}/members`);
@@ -154,4 +155,36 @@ test('the primary administrator hands the school over to a colleague who accepts
   expect((await owner.request.get(`/api${base}/members`)).status()).toBe(403);
 
   for (const actor of [registrant, platform, colleague]) await actor.context.close();
+});
+
+test('a school’s administrator signs out to the school’s own page and recovers the password there', async ({ browser }) => {
+  const { school, registrant } = await approvedSchool(browser);
+  const { page, context } = registrant;
+  const slug = new URL(page.url()).pathname.split('/')[1];
+  const email = school.registrantEmail;
+  const password = 'A-New-School-Password-6!';
+
+  await page.getByRole('button', { name: 'Account menu' }).click();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page).toHaveURL(new RegExp(`/${slug}/login`));
+
+  await page.getByRole('link', { name: 'Forgot your password?' }).click();
+  await field(page, 'Email').fill(email);
+  await page.getByRole('button', { name: 'Send the link' }).click();
+  await expect(page.getByText('If an account exists for that address')).toBeVisible();
+  await open(page, await emailedLink(email, '/reset-password'));
+  await field(page, 'New password (12 characters or more)').fill(password);
+  await field(page, 'Confirm new password').fill(password);
+  await page.getByRole('button', { name: 'Change password' }).click();
+  await expect(page).toHaveURL(new RegExp(`/${slug}/login\\?reason=reset`));
+
+  // The platform's own sign-in page does not know a school's account.
+  await context.clearCookies();
+  await open(page, '/login');
+  await field(page, 'Email').fill(email);
+  await field(page, 'Password').fill(password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(alertOf(page)).toContainText('Invalid email or password.');
+  await signIn(page, email, password, slug);
+  await expect(page).toHaveURL(new RegExp(`/${slug}$`));
 });

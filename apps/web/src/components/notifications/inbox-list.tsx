@@ -15,14 +15,14 @@ export function InboxList({ items, unread }: { items: InboxItem[]; unread: numbe
         <p className="text-sm">{unread} unread</p>
         <Button variant="secondary" disabled={busy !== null || unread === 0} onClick={() => run("all", "/me/notifications/read-all", { json: {} })}>Mark all as read</Button>
       </div>
-      {items.length === 0 ? <p className="text-sm text-foreground/70">No notifications to show.</p> : (
-        <ul aria-label="Notifications" className="divide-y divide-foreground/10 rounded-lg border border-foreground/15">
+      {items.length === 0 ? <p className="text-sm text-muted-foreground">No notifications to show.</p> : (
+        <ul aria-label="Notifications" className="divide-y divide-border panel">
           {items.map((n) => (
             <li key={n.id} className="flex flex-wrap items-start justify-between gap-3 px-4 py-3 text-sm">
               <div className="min-w-0 flex-1">
                 <p className={n.readAt ? "" : "font-semibold"}>{n.title}{!n.readAt && <span className="sr-only"> (unread)</span>}</p>
                 <p className="whitespace-pre-line">{n.body}</p>
-                <p className="text-foreground/60">{n.school.name} · {formatDate(n.createdAt)}</p>
+                <p className="text-muted-foreground">{n.school.name} · {formatDate(n.createdAt)}</p>
               </div>
               {!n.readAt && <Button variant="secondary" disabled={busy !== null} onClick={() => run(n.id, `/me/notifications/${n.id}/read`, { json: {} })}>Mark as read</Button>}
             </li>

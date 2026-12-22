@@ -48,6 +48,7 @@ export function RegisterForm() {
     if (session.ok) {
       router.replace("/registrations");
       router.refresh();
+      setPending(false);
       return;
     }
     // The account exists; signing in failed for another reason.
@@ -64,9 +65,9 @@ export function RegisterForm() {
       <Button type="submit" disabled={pending}>
         {pending ? "Creating account…" : "Create account"}
       </Button>
-      <p className="text-sm text-foreground/70">
+      <p className="text-sm text-muted-foreground">
         Already have an account?{" "}
-        <Link href="/login" className="underline">
+        <Link href="/login" className="link">
           Sign in
         </Link>
       </p>

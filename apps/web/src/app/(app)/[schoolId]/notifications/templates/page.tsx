@@ -10,7 +10,7 @@ export const metadata = { title: "Notification templates · School Management" }
 
 export default function TemplatesPage(props: PageProps<"/[schoolId]/notifications/templates">) {
   return (
-    <main className="mx-auto w-full max-w-3xl flex-1 p-8">
+    <main className="page">
       <Suspense fallback={<p className="text-sm">Loading…</p>}><Content params={props.params} /></Suspense>
     </main>
   );
@@ -29,7 +29,7 @@ async function Content({ params }: { params: Promise<{ schoolId: string }> }) {
 
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-2xl font-semibold">Templates</h1>
+      <h1 className="page-title">Templates</h1>
       <TemplateEditor schoolId={schoolId} catalogue={catalogue.data} templates={templates.data.items} canManage={can.has("school.notifications.templates.manage")} />
     </div>
   );

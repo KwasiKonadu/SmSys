@@ -6,7 +6,7 @@ import { Alert } from "@/components/ui/section";
 import { TextField } from "@/components/ui/text-field";
 import { api } from "@/lib/api-client";
 
-export function ForgotForm() {
+export function ForgotForm({ school }: { school?: string }) {
   const [error, setError] = useState<string | null>(null);
   const [fieldError, setFieldError] = useState<string>();
   const [pending, setPending] = useState(false);
@@ -19,7 +19,7 @@ export function ForgotForm() {
     setFieldError(undefined);
     setError(null);
     setPending(true);
-    const result = await api<{ emailDelivery: boolean }>("/auth/password/forgot", { method: "POST", json: { email } });
+    const result = await api<{ emailDelivery: boolean }>("/auth/password/forgot", { method: "POST", json: { email, school } });
     setPending(false);
     if (result.ok) return setSent(result.data);
     setError(result.message);
@@ -41,7 +41,7 @@ export function ForgotForm() {
 
   return (
     <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
-      <p className="text-sm text-foreground/70">Enter your email address and we will send you a link to choose a new password.</p>
+      <p className="text-sm text-muted-foreground">Enter your email address and we will send you a link to choose a new password.</p>
       {error && <Alert tone="error">{error}</Alert>}
       <TextField id="email" name="email" type="email" label="Email" autoComplete="username" autoFocus error={fieldError} />
       <Button type="submit" disabled={pending}>

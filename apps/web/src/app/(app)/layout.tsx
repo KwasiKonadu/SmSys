@@ -1,16 +1,18 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { AppNav } from "@/components/app-nav";
+import { AppShell } from "@/components/shell/app-shell";
+import type { NavLink } from "@/components/shell/nav-item";
 import { UnreadLink } from "@/components/notifications/unread-link";
 import { CsrfProvider } from "@/components/csrf-context";
-import { SignOutButton } from "@/components/sign-out-button";
-import { getSession } from "@/lib/server-api";
+import { RememberSchool } from "@/components/remember-school";
+import { SplashScreen } from "@/components/shell/splash-screen";
+import { AccountMenu } from "@/components/shell/account-menu";
+import { getAccess, getSession } from "@/lib/server-api";
 
 export default function AppLayout({ children }: LayoutProps<"/">) {
   // The session is read per request, so it streams in behind a boundary.
   return (
-    <Suspense fallback={<p className="p-8 text-sm">Loading…</p>}>
+    <Suspense fallback={<p className="page text-sm">Loading…</p>}>
       <SessionGate>{children}</SessionGate>
     </Suspense>
   );
@@ -21,22 +23,34 @@ async function SessionGate({ children }: { children: React.ReactNode }) {
   const session = await getSession();
   if (!session) redirect("/login?reason=expired");
 
+  const access = await getAccess();
+  const platform = access?.platform.permissions.some((p) =>
+    ["platform.dashboard.read", "platform.registrations.read"].includes(p),
+  );
+  // Links to the areas this person can use. The API still decides what they may do there.
+  // Home is for platform administrators and people without a school to open: anyone else's home is their school.
+  const home = platform || !access?.schools.some((s) => !s.emailVerificationRequired && s.school.status !== "SUSPENDED");
+  const links: NavLink[] = [
+    ...(home ? [{ href: "/", label: "Home", icon: "home" } as const] : []),
+    ...(platform ? [{ href: "/platform", label: "Platform administration", icon: "platform" } as const] : []),
+  ];
+  const { fullName } = session.user;
+
   return (
-    <div className="flex min-h-full flex-1 flex-col">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-foreground/10 px-6 py-3">
-        <div className="flex items-center gap-6">
-          <span className="font-semibold">School Management</span>
-          <AppNav />
-        </div>
-        <div className="flex items-center gap-4">
-          <UnreadLink />
-          <Link href="/account" className="text-sm hover:underline">
-            {session.user.fullName}
-          </Link>
-          <SignOutButton csrfToken={session.csrfToken} />
-        </div>
-      </header>
-      <CsrfProvider token={session.csrfToken}>{children}</CsrfProvider>
-    </div>
+    <CsrfProvider token={session.csrfToken}>
+      <SplashScreen />
+      <RememberSchool slug={access?.schools[0]?.school.slug} />
+      <AppShell
+        links={links}
+        actions={
+          <>
+            <UnreadLink />
+            <AccountMenu name={fullName} csrfToken={session.csrfToken} />
+          </>
+        }
+      >
+        {children}
+      </AppShell>
+    </CsrfProvider>
   );
 }

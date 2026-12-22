@@ -114,7 +114,7 @@ describe('Data import and export', () => {
       expect(up).toMatchObject({ status: 'MAPPING_REQUIRED', format: 'CSV', totalRows: 6, mapping: { fields: { admissionNumber: 'Adm No', firstName: 'Given name', lastName: 'Surname', dateOfBirth: 'DOB', gender: 'Sex' } } });
       const ready = await validated(w, 'STUDENTS', file, { mapping: { ...up.mapping, extra: ['House'] } });
       expect(ready).toMatchObject({ status: 'READY_FOR_REVIEW', summary: { total: 6, valid: 3, duplicate: 1, invalid: 1, conflict: 1, create: 3 } });
-      expect(await messages(w, ready.id)).toMatch(/3: The same as line 2[\s\S]*4: Date of birth.*not a date[\s\S]*5: Line 2 is about the same record[\s\S]*6: No admission number: added as a draft/);
+      expect(await messages(w, ready.id)).toMatch(/3: The same as line 2[\s\S]*4: Date of birth.*not a date[\s\S]*5: Line 2 is about the same record[\s\S]*6: No admission number: one will be given/);
       expect(await prisma.student.count()).toBe(0);
       await w.admin.client.post(`${w.base}/imports/${ready.id}/approve`).send({ revision: ready.revision }).expect(400); // confirmation is explicit
       await approve(w, { ...ready, revision: ready.revision + 1 }).expect(409);

@@ -9,8 +9,9 @@ import { takeLinkToken } from "@/lib/link-token";
 
 /** Kept for this tab only, so that someone who has to sign in first does not need the email again. */
 const KEY = "smsys.verification";
+const SCHOOL_KEY = "smsys.verification.school";
 
-type State = { step: "loading" } | { step: "missing" } | { step: "signin" } | { step: "confirm"; email: string; csrfToken: string } | { step: "done" } | { step: "failed"; message: string };
+type State = { step: "loading" } | { step: "missing" } | { step: "signin"; school: string | null } | { step: "confirm"; email: string; csrfToken: string } | { step: "done" } | { step: "failed"; message: string };
 
 /** Verification is a button, not a page load, so that mail scanners that open links cannot spend it. */
 export function VerifyPanel() {
@@ -19,11 +20,16 @@ export function VerifyPanel() {
 
   useEffect(() => {
     (async () => {
+      // Read before the token is taken, which clears the whole query from the address bar.
+      const linked = new URLSearchParams(window.location.search).get("school");
       const fromLink = takeLinkToken();
-      if (fromLink) window.sessionStorage.setItem(KEY, fromLink);
+      if (fromLink) {
+        window.sessionStorage.setItem(KEY, fromLink);
+        window.sessionStorage.setItem(SCHOOL_KEY, linked && /^[a-z0-9-]+$/.test(linked) ? linked : "");
+      }
       if (!window.sessionStorage.getItem(KEY)) return setState({ step: "missing" });
       const me = await api<{ user: { email: string }; csrfToken: string }>("/auth/me");
-      setState(me.ok ? { step: "confirm", email: me.data.user.email, csrfToken: me.data.csrfToken } : { step: "signin" });
+      setState(me.ok ? { step: "confirm", email: me.data.user.email, csrfToken: me.data.csrfToken } : { step: "signin", school: window.sessionStorage.getItem(SCHOOL_KEY) || null });
     })();
   }, []);
 
@@ -45,7 +51,7 @@ export function VerifyPanel() {
       <div className="flex flex-col gap-3">
         <Alert>Sign in with the account this email was sent to, then confirm.</Alert>
         {/* A full navigation, so that signing in returns here with the stored link. */}
-        <Link href="/login?next=/verify-email" className="text-sm underline">
+        <Link href={`${state.school ? `/${state.school}` : ""}/login?next=/verify-email`} className="text-sm link">
           Sign in
         </Link>
       </div>
@@ -69,7 +75,7 @@ export function VerifyPanel() {
         <Alert tone="good">Your email address is verified.</Alert>
         {/* Reload, so pages rendered before verification are fetched again. */}
         {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-        <a href="/" className="text-sm underline">
+        <a href="/" className="text-sm link">
           Continue
         </a>
       </div>
@@ -78,7 +84,7 @@ export function VerifyPanel() {
   return (
     <div className="flex flex-col gap-3">
       <Alert tone="error">{state.step === "failed" ? state.message : "This link is not valid or has expired."}</Alert>
-      <Link href="/account" className="text-sm underline">
+      <Link href="/account" className="text-sm link">
         Send a new verification email from your account page
       </Link>
     </div>

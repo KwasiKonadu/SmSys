@@ -54,7 +54,7 @@ export function LifecyclePanel({
 
       <div className="flex flex-wrap items-center gap-3">
         <Badge tone={stageTone(status)}>{STAGES[status]}</Badge>
-        <span className="text-sm text-foreground/70">since {formatDate(school.statusChangedAt)}</span>
+        <span className="text-sm text-muted-foreground">since {formatDate(school.statusChangedAt)}</span>
       </div>
       {status === "SUSPENDED" && (
         <Alert tone="error">
@@ -73,7 +73,7 @@ export function LifecyclePanel({
               </Badge>
               <span>
                 {item.label}
-                {!item.complete && item.detail && <span className="block text-foreground/70">{item.detail}</span>}
+                {!item.complete && item.detail && <span className="block text-muted-foreground">{item.detail}</span>}
               </span>
             </li>
           ))}
@@ -95,7 +95,7 @@ export function LifecyclePanel({
           <p className="mt-1 text-sm">None appointed.</p>
         )}
         {!school.primaryAdministrator && can.appoint && (
-          <details className="mt-3 rounded-md border border-foreground/15 p-3">
+          <details className="mt-3 panel p-3">
             <summary className="cursor-pointer text-sm font-medium">
               {school.pendingInvitation ? "Appoint someone else, or issue a new invitation" : "Appoint an administrator"}
             </summary>
@@ -137,10 +137,10 @@ export function LifecyclePanel({
             )}
           </div>
           {status === "SETUP_IN_PROGRESS" && blocked.length > 0 && (
-            <p className="text-sm text-foreground/70">It can become operational when every setup item above is done.</p>
+            <p className="text-sm text-muted-foreground">It can become operational when every setup item above is done.</p>
           )}
           {ask && (
-            <div className="flex flex-col gap-3 rounded-md border border-foreground/15 p-4">
+            <div className="flex flex-col gap-3 panel p-4">
               <TextAreaField
                 id="lifecycle-reason"
                 label={ask === "suspend" ? "Why is the school being suspended?" : "Note (optional)"}

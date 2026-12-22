@@ -193,8 +193,7 @@ test.describe('history, reports and exports', () => {
     await expect(page.getByRole('table', { name: 'Attendance by class' })).toContainText('Class 1A');
     await expect(page.getByRole('table', { name: 'Repeated absences' })).toContainText('No student reaches this.');
     await expect(page.getByRole('table', { name: 'Registers not submitted' })).toContainText('Every register is submitted.');
-    await field(page, 'Group by').selectOption({ label: 'Date' });
-    await page.getByRole('button', { name: 'Show', exact: true }).click();
+    await field(page, 'Group by').selectOption({ label: 'By date' });
     await expect(page.getByRole('table', { name: 'Attendance by date' })).toBeVisible();
   });
 

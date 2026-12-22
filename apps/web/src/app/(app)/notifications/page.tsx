@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { InboxList } from "@/components/notifications/inbox-list";
-import { Pager } from "@/components/notifications/pager";
+import { Pager } from "@/components/ui/pager";
 import type { Inbox } from "@/components/notifications/types";
 import { Alert } from "@/components/ui/section";
 import { serverGet } from "@/lib/server-api";
@@ -13,7 +13,7 @@ type Search = Promise<Record<string, string | string[] | undefined>>;
 
 export default function NotificationsPage(props: PageProps<"/notifications">) {
   return (
-    <main className="mx-auto w-full max-w-3xl flex-1 p-8">
+    <main className="page">
       <Suspense fallback={<p className="text-sm">Loading…</p>}><Content search={props.searchParams} /></Suspense>
     </main>
   );
@@ -32,8 +32,8 @@ async function Content({ search }: { search: Search }) {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold">Notifications</h1>
-        <Link className="text-sm underline" href="/notifications/preferences">Preferences</Link>
+        <h1 className="page-title">Notifications</h1>
+        <Link className="text-sm link" href="/notifications/preferences">Preferences</Link>
       </div>
       <nav aria-label="Filter" className="flex gap-4 text-sm">
         {([["All", undefined], ["Unread", "true"], ["Read", "false"]] as const).map(([label, value]) => (
@@ -41,7 +41,7 @@ async function Content({ search }: { search: Search }) {
         ))}
       </nav>
       <InboxList items={data.items} unread={data.unread} />
-      <Pager page={data.page} pageSize={data.pageSize} total={data.total} href={(p) => `/notifications${query(p)}`} />
+      {data.total > data.pageSize && <Pager page={data.page} pageSize={data.pageSize} total={data.total} href={(p) => `/notifications${query(p)}`} />}
     </div>
   );
 }

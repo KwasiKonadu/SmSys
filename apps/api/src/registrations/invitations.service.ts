@@ -90,6 +90,7 @@ export class InvitationsService {
     });
 
     if (person.userId) {
+      await this.assignSchool(tx, person.userId, schoolId);
       await this.grant(tx, schoolId, person.userId, role.id);
       await this.audit.record(
         {
@@ -195,7 +196,7 @@ export class InvitationsService {
   /** What a token holder is being invited to. Gives nothing away for a bad token. */
   async inspect(token: string) {
     const invitation = await this.findUsable(this.prisma, token);
-    const existing = await this.prisma.user.findUnique({ where: { email: invitation.email }, select: { id: true } });
+    const existing = await this.prisma.user.findFirst({ where: { email: invitation.email, schoolId: invitation.schoolId }, select: { id: true } });
     return {
       schoolName: invitation.school.name,
       schoolSlug: invitation.school.slug,
@@ -217,7 +218,7 @@ export class InvitationsService {
 
     const created = await this.prisma.$transaction(async (tx) => {
       const invitation = await this.findUsable(tx, token);
-      if (await tx.user.findUnique({ where: { email: invitation.email }, select: { id: true } })) {
+      if (await tx.user.findFirst({ where: { email: invitation.email, schoolId: invitation.schoolId }, select: { id: true } })) {
         throw new ConflictException({
           statusCode: 409,
           code: 'ACCOUNT_EXISTS',
@@ -227,7 +228,7 @@ export class InvitationsService {
       // Invitation tokens are handed over by a person, so holding one proves nothing about the address: the
       // account is unverified until its holder follows a link sent there.
       const user = await tx.user.create({
-        data: { fullName: invitation.fullName, email: invitation.email, passwordHash },
+        data: { fullName: invitation.fullName, email: invitation.email, passwordHash, schoolId: invitation.schoolId },
         select: { id: true },
       });
       await this.audit.record(
@@ -242,12 +243,13 @@ export class InvitationsService {
     return { schoolId: created.schoolId, slug };
   }
 
-  /** The invitee already has an account, which must be the one the invitation names. */
+  /** The invitee already has an account at this school, which must be the one the invitation names. */
   async accept(token: string, user: { id: string; email: string }) {
     return this.prisma.$transaction(async (tx) => {
       const invitation = await this.findUsable(tx, token);
-      // Not the invited person: indistinguishable from a bad token.
-      if (invitation.email !== user.email) throw new NotFoundException(NOT_VALID);
+      // Not the invited person, or their account at another school: indistinguishable from a bad token.
+      const account = await tx.user.findUnique({ where: { id: user.id }, select: { schoolId: true } });
+      if (invitation.email !== user.email || account?.schoolId !== invitation.schoolId) throw new NotFoundException(NOT_VALID);
       await this.takeUp(tx, invitation, user.id);
       return { schoolId: invitation.schoolId };
     });
@@ -310,6 +312,27 @@ export class InvitationsService {
       update: {},
     });
     await this.audit.record({ type: 'SCHOOL_MEMBERSHIP_CHANGED', userId, schoolId: invitation.schoolId, metadata: { action: 'joined', membershipId, invitationId: invitation.id } }, tx);
+  }
+
+  /**
+   * An applicant's account becomes the school's account when the school becomes theirs. An account that already
+   * belongs elsewhere stays there: that person needs a separate one, so they are not the registrant here.
+   */
+  private async assignSchool(tx: Prisma.TransactionClient, userId: string, schoolId: string) {
+    const user = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { schoolId: true, email: true, platformRoleAssignments: { select: { id: true } } } });
+    if (user.schoolId === schoolId) return;
+    const taken =
+      user.schoolId !== null ||
+      user.platformRoleAssignments.length > 0 ||
+      (await tx.user.findFirst({ where: { email: user.email, schoolId }, select: { id: true } })) !== null;
+    if (taken) {
+      throw new ConflictException({
+        statusCode: 409,
+        code: 'REGISTRANT_UNAVAILABLE',
+        message: 'The registrant\'s account cannot administer this school. Name the administrator instead.',
+      });
+    }
+    await tx.user.update({ where: { id: userId }, data: { schoolId } });
   }
 
   /** An ACTIVE membership with the administrator role, and the school starts its setup. */
