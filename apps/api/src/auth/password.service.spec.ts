@@ -120,7 +120,8 @@ describe('PasswordService', () => {
         expect(await argon2Verify({ password: `${password}!`, hash })).toBe(false);
       }
       expect([...seen].sort()).toEqual(['+', '/']);
-    });
+      // 40 slow hashes, each checked twice: over the default 5 s on a CI runner.
+    }, 30_000);
 
     it('carries the parameters the reference implementation reads back', async () => {
       const hash = await service.hash('parameters password 1');
