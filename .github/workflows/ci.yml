@@ -1,0 +1,120 @@
+# Checks every pull request into main. On main it then applies new migrations to the live database.
+#
+# Repository secrets used by the migrate job:
+#   MIGRATION_DATABASE_URL  the migrator's connection string, ending
+#                           ?sslmode=verify-full&sslrootcert=/tmp/supabase.crt
+#   SUPABASE_CA_CERT        the contents of the database's CA certificate
+#
+# Render must be set to deploy "After CI Checks Pass", so that the new API starts after the migrations.
+# The old API keeps running while they apply: each migration must work with the code already live.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # A newer push replaces a pull request's run. A run on main is never stopped part way through a migration.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    name: Lint, build and unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm build
+      - run: pnpm --filter api run test
+      - run: pnpm --filter api run test:e2e
+      - run: pnpm --filter e2e run typecheck
+
+  database:
+    name: Database tests and migrations
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Throwaway credentials for containers that exist only during this job.
+      - name: Write the environment files
+        run: |
+          cat > infrastructure/.env <<'EOF'
+          POSTGRES_SUPERUSER_PASSWORD=ci_superuser
+          APP_DB_PASSWORD=ci_app
+          MIGRATOR_DB_PASSWORD=ci_migrator
+          TEST_DB_PASSWORD=ci_test
+          POSTGRES_DB=smsys
+          POSTGRES_PORT=5433
+          STORAGE_ACCESS_KEY=ci_storage_key
+          STORAGE_SECRET_KEY=ci_storage_secret_key
+          STORAGE_PORT=9000
+          EOF
+          cat > apps/api/.env <<'EOF'
+          DATABASE_URL=postgresql://smsys_app:ci_app@localhost:5433/smsys
+          STORAGE_ENDPOINT=http://localhost:9000
+          STORAGE_FORCE_PATH_STYLE=true
+          STORAGE_REGION=us-east-1
+          STORAGE_BUCKET=smsys-documents
+          STORAGE_ACCESS_KEY_ID=ci_storage_key
+          STORAGE_SECRET_ACCESS_KEY=ci_storage_secret_key
+          EOF
+          echo 'MIGRATION_DATABASE_URL=postgresql://smsys_migrator:ci_migrator@localhost:5433/smsys' > apps/api/.env.migrate
+          echo 'TEST_DATABASE_URL=postgresql://smsys_test:ci_test@localhost:5433/postgres' > apps/api/.env.test
+      - name: Start PostgreSQL and storage
+        run: |
+          pnpm db:up
+          # The storage container has no health check: wait until it answers.
+          curl --silent --output /dev/null --retry 30 --retry-delay 1 --retry-all-errors http://localhost:9000
+      # Fails when schema.prisma was changed without a migration.
+      - name: Check that the migrations match the schema
+        run: |
+          docker compose --env-file infrastructure/.env -f infrastructure/compose.yaml exec -T postgres \
+            psql -U postgres -c 'CREATE DATABASE smsys_shadow OWNER smsys_migrator'
+          SHADOW_DATABASE_URL=postgresql://smsys_migrator:ci_migrator@localhost:5433/smsys_shadow \
+            pnpm --filter api exec prisma migrate diff --from-migrations prisma/migrations --to-schema prisma/schema.prisma --exit-code
+      - run: pnpm test:db
+
+  migrate:
+    name: Migrate the live database
+    needs: [checks, database]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Apply migrations and update the platform role
+        env:
+          MIGRATION_DATABASE_URL: ${{ secrets.MIGRATION_DATABASE_URL }}
+          SUPABASE_CA_CERT: ${{ secrets.SUPABASE_CA_CERT }}
+        run: |
+          if [ -z "$MIGRATION_DATABASE_URL" ] || [ -z "$SUPABASE_CA_CERT" ]; then
+            echo '::error::Set the MIGRATION_DATABASE_URL and SUPABASE_CA_CERT repository secrets'
+            exit 1
+          fi
+          printf '%s\n' "$SUPABASE_CA_CERT" > /tmp/supabase.crt
+          pnpm db:deploy

@@ -17,9 +17,6 @@ export default function LoginPage({ searchParams }: PageProps<"/login">) {
           <SendElsewhere searchParams={searchParams} />
           <LoginForm />
         </Suspense>
-        <p className="mt-6 text-sm text-muted-foreground">
-          School staff sign in on their own school’s page. Its address is on your invitation.
-        </p>
       </div>
     </main>
   );
