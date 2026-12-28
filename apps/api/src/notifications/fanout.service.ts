@@ -5,7 +5,7 @@ import { nameOf } from '../students/student-support.js';
 import { type Channel, definitionOf } from './catalogue.js';
 import { EligibilityService, type Payload } from './eligibility.service.js';
 import { CHANNEL_PROVIDERS, type ChannelProvider } from './providers.js';
-import { nextWindow, render } from './render.js';
+import { render } from './render.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -56,45 +56,32 @@ export class FanOutService {
     if (!definition) return;
     const schoolId = event.schoolId;
     const payload = event.payload as unknown as Payload;
-    const plan = await this.eligibility.plan(tx, schoolId, event.type, definition);
-    if (!plan) return;
-    const { channels } = plan;
-    const recipients = await this.eligibility.recipients(tx, schoolId, definition, payload, plan.audiences);
+    const { channels, audiences } = this.eligibility.plan(definition);
+    const recipients = await this.eligibility.recipients(tx, schoolId, payload, audiences);
     if (recipients.length === 0) return;
     const withdrawn = await this.eligibility.withdrawn(tx, schoolId, event.type, definition, payload);
 
     const school = await tx.school.findUniqueOrThrow({ where: { id: schoolId }, select: { name: true } });
     const student = payload.studentId ? await tx.student.findFirst({ where: { id: payload.studentId, schoolId }, include: { person: true } }) : null;
-    const templates = await tx.notificationTemplate.findMany({ where: { schoolId, eventType: event.type, active: true }, include: { versions: { orderBy: { version: 'desc' }, take: 1 } } });
     const userIds = recipients.flatMap((r) => (r.userId ? [r.userId] : []));
-    const preferences = definition.mandatory ? [] : await tx.notificationPreference.findMany({ where: { schoolId, userId: { in: userIds }, category: { in: [definition.category, '*'] } } });
     const subscribed = new Set((await tx.pushSubscription.findMany({ where: { userId: { in: userIds }, revokedAt: null }, select: { userId: true } })).map((s) => s.userId));
     const now = new Date();
-    const releaseAt = plan.batchMinutes ? nextWindow(now, plan.batchMinutes) : now;
 
     for (const recipient of recipients) {
       const values = { ...payload.vars, school_name: school.name, recipient_name: recipient.name, ...(student && { student_name: nameOf(student.person) }) };
-      const contentFor = (channel: Channel) => {
-        const template = templates.find((t) => t.channel === channel);
-        const version = template?.versions[0];
-        return { versionId: version?.id ?? null, ...render(channel, version ?? definition, values) };
-      };
+      const contentFor = (channel: Channel) => render(channel, definition, values);
       const own = contentFor('IN_APP');
       const already = await tx.notification.findFirst({ where: { eventId: event.id, recipientType: recipient.type, recipientRefId: recipient.refId }, select: { id: true } });
       if (already) continue;
-      const wanted = (channel: Channel) => {
-        const specific = preferences.find((p) => p.userId === recipient.userId && p.channel === channel && p.category === definition.category);
-        return (specific ?? preferences.find((p) => p.userId === recipient.userId && p.channel === channel && p.category === '*'))?.enabled ?? true;
-      };
       const unavailable = (channel: Channel): string | null => {
         if (withdrawn) return withdrawn;
-        if (!wanted(channel)) return 'PREFERENCE_OFF';
         if (channel === 'IN_APP') return recipient.userId ? null : 'NO_ACCOUNT';
         if (!this.providers.some((p) => p.channel === channel)) return 'CHANNEL_UNAVAILABLE';
         if (channel === 'EMAIL') return recipient.hasEmail ? null : 'NO_ADDRESS';
         if (channel === 'SMS') return recipient.hasPhone ? null : 'NO_ADDRESS';
         return recipient.userId && subscribed.has(recipient.userId) ? null : 'NO_SUBSCRIPTION';
       };
+      const reachable = (channel: Channel) => (channel === 'IN_APP' ? !!recipient.userId : channel === 'PUSH' ? !!recipient.userId && subscribed.has(recipient.userId) : channel === 'SMS' ? recipient.hasPhone : true);
       const inApp = channels.includes('IN_APP') && unavailable('IN_APP') === null;
       await tx.notification.create({
         data: {
@@ -102,14 +89,16 @@ export class FanOutService {
           recipientType: recipient.type, recipientRefId: recipient.refId, ...(recipient.userId && { user: { connect: { id: recipient.userId } } }), recipientName: recipient.name,
           title: own.subject, body: own.body, inApp, mandatory: !!definition.mandatory,
           deliveries: {
-            create: channels.map((channel) => {
-              const content = contentFor(channel);
+            create: channels.flatMap((channel) => {
+              // A channel the recipient has no way of receiving (no account, no phone, no device) is not a failure to show.
+              if (!reachable(channel)) return [];
               const skip = unavailable(channel);
+              const content = contentFor(channel);
               const done = channel === 'IN_APP' && !skip;
               return {
-                channel, templateVersionId: content.versionId, subject: content.subject, body: content.body,
+                channel, subject: content.subject, body: content.body,
                 status: skip ? 'SKIPPED' as const : done ? 'DELIVERED' as const : 'PENDING' as const, skipReason: skip,
-                ...(done && { sentAt: now, deliveredAt: now, provider: 'in-app' }), ...(!skip && !done && { nextAttemptAt: releaseAt }),
+                ...(done && { sentAt: now, deliveredAt: now, provider: 'in-app' }), ...(!skip && !done && { nextAttemptAt: now }),
               };
             }),
           },

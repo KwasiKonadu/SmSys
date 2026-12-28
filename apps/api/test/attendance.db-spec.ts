@@ -682,25 +682,14 @@ describe('Attendance', () => {
   });
 
   describe('notification events', () => {
-    it('stores absences, submissions and corrections with the change itself', async () => {
+    it('announces nothing about attendance: no message is sent for absences, submissions or corrections', async () => {
       const w = await world();
       const x = await setup(w);
-      const stored = async () =>
-        (await migrator.query<{ type: string; payload: Record<string, unknown> }>(`SELECT type, payload FROM notification_events WHERE school_id = $1 AND type LIKE 'attendance.%' ORDER BY created_at, id`, [w.id])).rows;
-      const types = async () => (await stored()).map((e) => e.type);
       const r = await opened(w, x);
       await mark(w, r.id, [{ enrollmentId: x.kidsA[0].enrollmentId, statusId: x.absent }, { enrollmentId: x.kidsA[1].enrollmentId, statusId: x.present }]).expect(200);
-      await mark(w, r.id, [{ enrollmentId: x.kidsA[0].enrollmentId, statusId: x.absent, remark: 'again' }]).expect(200); // still absent: no second event
-      expect(await types()).toEqual(['attendance.absent']);
       await submit(w, r.id, { confirmIncomplete: true }).expect(200);
       await correct(w, r.id, { enrollmentId: x.kidsA[0].enrollmentId, statusId: x.present }).expect(200);
-      expect(await types()).toEqual(['attendance.absent', 'attendance.register_submitted', 'attendance.corrected']);
-      expect((await stored())[0].payload).toMatchObject({ studentId: x.kidsA[0].studentId, vars: { date: MON } });
-      const r2 = await opened(w, x, { date: TUE });
-      vi.spyOn(app.get(AuditService), 'record').mockRejectedValueOnce(new Error('audit store unavailable'));
-      await mark(w, r2.id, [{ enrollmentId: x.kidsA[0].enrollmentId, statusId: x.absent }]).expect(500);
-      vi.restoreAllMocks();
-      expect((await types()).filter((t) => t === 'attendance.absent')).toHaveLength(1); // a failed change announces nothing
+      expect((await migrator.query(`SELECT count(*)::int AS n FROM notification_events WHERE school_id = $1 AND type LIKE 'attendance.%'`, [w.id])).rows[0].n).toBe(0);
     });
   });
 });

@@ -69,6 +69,7 @@ model School {
   enrollments              Enrollment[]
   progressionBatches       ProgressionBatch[]
   enrollmentTransitions    EnrollmentTransition[]
+  studentSuspensions       StudentSuspension[]
   feeConfigurations        FeeConfiguration[]
   feeConfigurationUnits    FeeConfigurationUnit[]
   feePaymentMethods        FeePaymentMethod[]
@@ -100,15 +101,10 @@ model School {
   examOverallResults       ExamOverallResult[]
   examResultCorrections    ExamResultCorrection[]
   notificationEvents       NotificationEvent[]
-  notificationRules        NotificationRule[]
-  notificationGroups       NotificationRecipientGroup[]
-  notificationGroupMembers NotificationGroupMember[]
-  notificationTemplates    NotificationTemplate[]
   notifications            Notification[]
   contactPreferences       ContactPreference[]
   contactPreferenceChanges ContactPreferenceChange[]
   unsubscribeLinks         UnsubscribeLink[]
-  notificationPreferences  NotificationPreference[]
   importJobs               ImportJob[]
   importTemplates          ImportMappingTemplate[]
   exportJobs               ExportJob[]
@@ -294,7 +290,6 @@ model User {
   feePaymentsReversed     FeePaymentReversal[]     @relation("FeeReversedBy")
   registrations           SchoolRegistration[]     @relation("Registrant")
   notifications           Notification[]
-  notificationPreferences NotificationPreference[]
   pushSubscriptions       PushSubscription[]
 
   accountTokens          AccountToken[]
@@ -364,7 +359,6 @@ model SchoolMembership {
 
   roleAssignments    SchoolRoleAssignment[]
   staffProfiles      Staff[]
-  notificationGroups NotificationGroupMember[]
 
   adminTransfers PrimaryAdminTransfer[]
 
@@ -1371,12 +1365,35 @@ model Student {
   enrollments    Enrollment[]
   feeAssignments FeeAssignment[]
   transitions    EnrollmentTransition[]
+  suspensions    StudentSuspension[]
 
   @@unique([schoolId, id])
   @@unique([schoolId, personId])
   @@unique([schoolId, admissionKey])
   @@index([schoolId, status])
   @@map("students")
+}
+
+/// A student kept away from school for a time. It is current from `startsOn` until `endsOn` (open-ended when null)
+/// or until it is lifted. Never deleted.
+model StudentSuspension {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  schoolId        String    @map("school_id") @db.Uuid
+  studentId       String    @map("student_id") @db.Uuid
+  reason          String
+  startsOn        DateTime  @map("starts_on") @db.Date
+  endsOn          DateTime? @map("ends_on") @db.Date
+  liftedAt        DateTime? @map("lifted_at") @db.Timestamptz(3)
+  liftedByUserId  String?   @map("lifted_by_user_id") @db.Uuid
+  createdByUserId String?   @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  school  School  @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  student Student @relation(fields: [schoolId, studentId], references: [schoolId, id], onDelete: Restrict)
+
+  @@unique([schoolId, id])
+  @@index([schoolId, studentId])
+  @@map("student_suspensions")
 }
 
 /// One person's relationship to one student, with its own responsibilities.
@@ -2494,89 +2511,6 @@ model NotificationEvent {
   @@map("notification_events")
 }
 
-model NotificationRule {
-  schoolId        String                @map("school_id") @db.Uuid
-  eventType       String                @map("event_type")
-  enabled         Boolean
-  channels        NotificationChannel[]
-  /// Who is told: a list of audience objects, validated against the event catalogue.
-  audiences       Json
-  /// When set, email, SMS and push are released at the next multiple of this many minutes.
-  batchMinutes    Int?                  @map("batch_minutes")
-  updatedByUserId String                @map("updated_by_user_id") @db.Uuid
-  updatedAt       DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
-
-  school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
-
-  @@id([schoolId, eventType])
-  @@map("notification_rules")
-}
-
-model NotificationRecipientGroup {
-  id        String   @id @default(uuid(7)) @db.Uuid
-  schoolId  String   @map("school_id") @db.Uuid
-  name      String
-  nameKey   String   @map("name_key")
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-
-  school  School                    @relation(fields: [schoolId], references: [id], onDelete: Restrict)
-  members NotificationGroupMember[]
-
-  @@unique([schoolId, id])
-  @@unique([schoolId, nameKey])
-  @@map("notification_recipient_groups")
-}
-
-model NotificationGroupMember {
-  schoolId     String @map("school_id") @db.Uuid
-  groupId      String @map("group_id") @db.Uuid
-  membershipId String @map("membership_id") @db.Uuid
-
-  school     School                     @relation(fields: [schoolId], references: [id], onDelete: Restrict)
-  group      NotificationRecipientGroup @relation(fields: [schoolId, groupId], references: [schoolId, id], onDelete: Cascade)
-  membership SchoolMembership           @relation(fields: [schoolId, membershipId], references: [schoolId, id], onDelete: Restrict)
-
-  @@id([groupId, membershipId])
-  @@map("notification_group_members")
-}
-
-model NotificationTemplate {
-  id        String              @id @default(uuid(7)) @db.Uuid
-  schoolId  String              @map("school_id") @db.Uuid
-  eventType String              @map("event_type")
-  channel   NotificationChannel
-  name      String
-  active    Boolean             @default(false)
-  createdAt DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
-
-  school   School                        @relation(fields: [schoolId], references: [id], onDelete: Restrict)
-  versions NotificationTemplateVersion[]
-
-  @@unique([schoolId, id])
-  @@unique([schoolId, eventType, channel])
-  @@map("notification_templates")
-}
-
-/// Immutable.
-model NotificationTemplateVersion {
-  id              String   @id @default(uuid(7)) @db.Uuid
-  schoolId        String   @map("school_id") @db.Uuid
-  templateId      String   @map("template_id") @db.Uuid
-  version         Int
-  subject         String
-  body            String
-  createdByUserId String   @map("created_by_user_id") @db.Uuid
-  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-
-  template   NotificationTemplate   @relation(fields: [schoolId, templateId], references: [schoolId, id], onDelete: Restrict)
-  deliveries NotificationDelivery[]
-
-  @@unique([schoolId, id])
-  @@unique([templateId, version])
-  @@map("notification_template_versions")
-}
-
 model Notification {
   id              String        @id @default(uuid(7)) @db.Uuid
   schoolId        String        @map("school_id") @db.Uuid
@@ -2615,7 +2549,6 @@ model NotificationDelivery {
   channel           NotificationChannel
   status            DeliveryStatus
   skipReason        String?             @map("skip_reason")
-  templateVersionId String?             @map("template_version_id") @db.Uuid
   subject           String
   /// Erased for external channels after the retention period.
   body              String?
@@ -2636,7 +2569,6 @@ model NotificationDelivery {
   updatedAt         DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   notification    Notification                  @relation(fields: [schoolId, notificationId], references: [schoolId, id], onDelete: Restrict)
-  templateVersion NotificationTemplateVersion?  @relation(fields: [schoolId, templateVersionId], references: [schoolId, id], onDelete: Restrict)
   attemptLog      NotificationDeliveryAttempt[]
 
   @@unique([schoolId, id])
@@ -2663,21 +2595,6 @@ model NotificationDeliveryAttempt {
 
   @@index([schoolId, deliveryId])
   @@map("notification_delivery_attempts")
-}
-
-model NotificationPreference {
-  userId   String              @map("user_id") @db.Uuid
-  schoolId String              @map("school_id") @db.Uuid
-  /// An event category, or "*" for all.
-  category String
-  channel  NotificationChannel
-  enabled  Boolean
-
-  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
-
-  @@id([userId, schoolId, category, channel])
-  @@map("notification_preferences")
 }
 
 /// A browser's push subscription. The endpoint and keys are encrypted; the hash finds duplicates.

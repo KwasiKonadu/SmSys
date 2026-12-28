@@ -7,6 +7,7 @@ import { GuardiansService } from './guardians.service.js';
 import { ProgressionService } from './progression.service.js';
 import { StudentDocumentsService } from './student-documents.service.js';
 import { StudentReportsService } from './student-reports.service.js';
+import { SuspensionsService } from './suspensions.service.js';
 import { StudentSupport } from './student-support.js';
 import { EnrollmentsController, StudentsController } from './students.controllers.js';
 import { StudentsService } from './students.service.js';
@@ -21,6 +22,6 @@ import { StudentsService } from './students.service.js';
   imports: [PrismaModule, AuditModule, SchoolConfigModule],
   exports: [StudentSupport, StudentsService, GuardiansService, EnrollmentsService],
   controllers: [StudentsController, EnrollmentsController],
-  providers: [StudentSupport, StudentsService, GuardiansService, StudentDocumentsService, EnrollmentsService, ProgressionService, StudentReportsService],
+  providers: [StudentSupport, StudentsService, GuardiansService, StudentDocumentsService, EnrollmentsService, ProgressionService, StudentReportsService, SuspensionsService],
 })
 export class StudentsModule {}

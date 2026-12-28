@@ -1,4 +1,4 @@
-import { Banknote, CalendarCheck, ClipboardList, GraduationCap, LineChart, MessageSquare, PieChart, School, Users, Wallet } from "lucide-react";
+import { Banknote, CalendarCheck, ClipboardList, GraduationCap, LineChart, PieChart, School, Users, Wallet } from "lucide-react";
 import { ToolbarControls } from "@/components/shell/toolbar";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -41,7 +41,7 @@ async function Content({ params, searchParams }: { params: Promise<{ schoolId: s
   const d = result.data;
   const base = `/schools/${schoolId}`;
   const report = (key: string, query = "") => `${base}/reporting/${key}${query}`;
-  const nothing = !d.students && !d.staff && !d.fees && !d.attendance && !d.exams && !d.imports && !d.exports && !d.notifications;
+  const nothing = !d.students && !d.staff && !d.fees && !d.attendance && !d.exams && !d.imports && !d.exports;
 
   return (
     <div className="flex flex-col gap-6">
@@ -74,7 +74,6 @@ async function Content({ params, searchParams }: { params: Promise<{ schoolId: s
           {d.fees?.totals.map((t) => <Stat key={t.currency} icon={Wallet} tone="amber" label={`Fees still owed (${t.currency})`} value={formatMoney(t.outstanding, t.currency)} hint={`${formatMoney(t.paid, t.currency)} of ${formatMoney(t.assigned, t.currency)} received`} />)}
           {d.fees && d.fees.totals.length === 0 && <Stat icon={Wallet} tone="amber" label="Fees still owed" value="—" hint="Nothing charged this year" />}
           {d.exams && <Stat icon={ClipboardList} label="Results finalized" value={d.exams.results.finalized} hint={`${d.exams.results.calculated + d.exams.results.underReview + d.exams.results.approved} still in progress`} />}
-          {d.notifications && d.notifications.failedDeliveries !== null && <Stat icon={MessageSquare} tone="rose" label="Messages not delivered" value={d.notifications.failedDeliveries} hint="Open delivery history to retry" href={`${base}/notifications/history`} />}
         </dl>
       )}
 

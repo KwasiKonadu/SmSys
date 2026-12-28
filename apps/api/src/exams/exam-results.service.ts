@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import type { SchoolContext } from '../access/school-context.js';
 import { ExamPermissions as P } from '../access/permissions/index.js';
@@ -7,7 +6,7 @@ import { conflict, invalid, isoDate, notFound } from '../school-config/config-su
 import { nameOf } from '../students/student-support.js';
 import { calculate, gradeFor, overallTotal, type CalcBand, type CalcComponent, type CalcScore } from './exam-calculation.js';
 import { ExamSupport, type ExamFacts, type Scope } from './exam-support.js';
-import { announce } from '../notifications/announce.js';
+import { announce, type Announcement } from '../notifications/announce.js';
 
 type Tx = Prisma.TransactionClient;
 const ORDER = ['INCOMPLETE', 'CALCULATED', 'UNDER_REVIEW', 'APPROVED', 'FINALIZED'] as const;
@@ -168,26 +167,10 @@ export class ExamResultsService {
       if (step === 'finalize') Object.assign(data, { finalizedByUserId: school.userId, finalizedAt: now });
       const moved = await tx.examResult.updateMany({ where: { id: { in: open.map((r) => r.id) }, status: from[step], stale: false }, data });
       if (moved.count !== open.length) throw conflict('RESULTS_CHANGED', 'The results changed while this was being done. Try again.');
-      const overall = step === 'finalize' ? await this.recordOverall(tx, schoolId, exam, unitId, open.map((r) => r.enrollmentId), now) : 0;
-      if (step !== 'review') await this.announceStep(tx, schoolId, school.userId, step, exam, subjectId, unitId, open);
+      const overall = step === 'finalize' ? await this.recordOverall(tx, schoolId, school.userId, exam, unitId, open.map((r) => r.enrollmentId), now) : 0;
       await this.s.record(tx, auditType[step], schoolId, school.userId, { examinationId: examId, subjectId, unitId, results: moved.count, ...(step === 'finalize' && { overallRecorded: overall }) });
     });
     return this.batch(schoolId, scope, examId, subjectId, unitId);
-  }
-
-  private async names(tx: Tx, schoolId: string, subjectId: string, unitId: string) {
-    const subject = await tx.subject.findFirstOrThrow({ where: { id: subjectId, schoolId }, select: { name: true } });
-    const unit = await tx.structureUnit.findFirstOrThrow({ where: { id: unitId, schoolId }, select: { name: true } });
-    return { subject_name: subject.name, class_name: unit.name };
-  }
-
-  /** Approval concerns staff, once per class and subject; finalization concerns each student. */
-  private async announceStep(tx: Tx, schoolId: string, actorUserId: string, step: 'approve' | 'finalize', exam: { id: string; name: string }, subjectId: string, unitId: string, rows: { id: string; studentId: string }[]) {
-    const vars = { examination_name: exam.name, ...(await this.names(tx, schoolId, subjectId, unitId)) };
-    const refs = { examinationId: exam.id, subjectId };
-    await announce(tx, step === 'approve'
-      ? [{ schoolId, type: 'exam.results_approved', dedupeKey: `exam.approved:${exam.id}:${subjectId}:${unitId}:${randomUUID()}`, actorUserId, unitId, vars, refs }]
-      : rows.map((r) => ({ schoolId, type: 'exam.results_finalized' as const, dedupeKey: `exam.finalized:${r.id}`, actorUserId, studentId: r.studentId, unitId, vars, refs })));
   }
 
   review(school: SchoolContext, scope: Scope, examId: string, subjectId: string, unitId: string) {
@@ -205,7 +188,7 @@ export class ExamResultsService {
    * read with the grading version current at this moment, and that version is kept with the overall result: later
    * changes to the grading system never alter it. A student who already has one is left as they are.
    */
-  private async recordOverall(tx: Tx, schoolId: string, exam: ExamFacts, unitId: string, enrollmentIds: string[], finalizedAt: Date) {
+  private async recordOverall(tx: Tx, schoolId: string, actorUserId: string, exam: ExamFacts & { name: string }, unitId: string, enrollmentIds: string[], finalizedAt: Date) {
     if (!exam.gradingSystemId) return 0;
     const subjects = await this.s.subjectsForClass(tx, schoolId, exam.id, unitId);
     if (subjects.length === 0) return 0;
@@ -215,6 +198,7 @@ export class ExamResultsService {
     const existing = new Set((await tx.examOverallResult.findMany({ where: { schoolId, examinationId: exam.id, enrollmentId: { in: enrollmentIds } }, select: { enrollmentId: true } })).map((o) => o.enrollmentId));
     const results = await tx.examResult.findMany({ where: { schoolId, examinationId: exam.id, enrollmentId: { in: enrollmentIds }, subjectId: { in: subjects.map((x) => x.id) } } });
     let recorded = 0;
+    const announced: Announcement[] = [];
     for (const enrollmentId of enrollmentIds) {
       if (existing.has(enrollmentId)) continue;
       const mine = results.filter((r) => r.enrollmentId === enrollmentId);
@@ -229,7 +213,9 @@ export class ExamResultsService {
         },
       });
       recorded++;
+      announced.push({ schoolId, type: 'exam.results_finalized' as const, dedupeKey: `exam.finalized:${exam.id}:${enrollmentId}`, actorUserId, studentId: mine[0].studentId, unitId, vars: { examination_name: exam.name }, refs: { examinationId: exam.id } });
     }
+    await announce(tx, announced);
     return recorded;
   }
 
@@ -313,11 +299,6 @@ export class ExamResultsService {
           },
         });
       }
-      const names = await this.names(tx, schoolId, r.subjectId, r.unitId);
-      await announce(tx, [{
-        schoolId, type: 'exam.result_corrected', dedupeKey: `exam.corrected:${r.id}:${r.correctionCount + 1}`, actorUserId: school.userId, studentId: r.studentId, unitId: r.unitId, refs: { examinationId: r.examinationId, subjectId: r.subjectId },
-        vars: { examination_name: exam.name, ...names },
-      }]);
       await this.s.record(tx, 'EXAM_RESULT_CORRECTED', schoolId, school.userId, {
         resultId: r.id, examinationId: r.examinationId, subjectId: r.subjectId, componentId: component.id, previous: row.state === 'ENTERED' ? row.score!.toFixed(2) : row.state,
         next: input.state === 'ENTERED' ? Number(input.score).toFixed(2) : input.state, previousTotal: r.total!.toFixed(2), newTotal: calc.total, previousGrade: r.gradeLabel, newGrade: calc.grade!.label, reason: input.reason,

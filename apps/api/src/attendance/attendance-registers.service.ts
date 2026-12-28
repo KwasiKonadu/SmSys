@@ -7,7 +7,7 @@ import { conflict, FROZEN_YEAR_STATUSES, invalid, isoDate, notFound, toDate } fr
 import { uniqueViolation } from '../staff/staff-support.js';
 import { nameOf } from '../students/student-support.js';
 import type { RegisterInput, RegisterQuery } from './attendance-schemas.js';
-import { type AttendanceEvent, announceAttendance, AttendanceSupport, type Scope } from './attendance-support.js';
+import { AttendanceSupport, type Scope } from './attendance-support.js';
 import { schoolDate } from '../school-config/business-date.js';
 
 
@@ -241,7 +241,7 @@ export class AttendanceRegistersService {
   }
 
   /** Applies marks to a draft or reopened register. In a reopened one, each change also leaves a correction record. */
-  async apply(tx: Tx, schoolId: string, actorUserId: string, register: { id: string; status: string; date: Date; unitId: string }, marks: { enrollmentId: string; statusId: string | null; remark?: string | null }[], events: AttendanceEvent[]) {
+  async apply(tx: Tx, schoolId: string, actorUserId: string, register: { id: string; status: string; date: Date; unitId: string }, marks: { enrollmentId: string; statusId: string | null; remark?: string | null }[]) {
     const entries = await tx.attendanceEntry.findMany({ where: { schoolId, registerId: register.id, enrollmentId: { in: marks.map((m) => m.enrollmentId) } } });
     const byEnrollment = new Map(entries.map((e) => [e.enrollmentId, e]));
     const statuses = await tx.attendanceStatus.findMany({ where: { schoolId, id: { in: marks.flatMap((m) => (m.statusId ? [m.statusId] : [])) } } });
@@ -267,20 +267,17 @@ export class AttendanceRegistersService {
       changed++;
       if (status) tally[status.name] = (tally[status.name] ?? 0) + 1;
       if (status?.countsAs === 'ABSENT' && entry.countsAs !== 'ABSENT') {
-        events.push({ type: 'attendance.absent', schoolId, registerId: register.id, studentId: entry.studentId, enrollmentId: entry.enrollmentId, date: isoDate(register.date), status: status.name, unitId: register.unitId });
       }
     }
     return { changed, tally };
   }
 
   async mark(school: SchoolContext, scope: Scope, id: string, marks: { enrollmentId: string; statusId: string | null; remark?: string | null }[], bulk = false) {
-    const events: AttendanceEvent[] = [];
     await this.s.write(school.schoolId, async (tx) => {
       const register = await this.openRegister(tx, school.schoolId, scope, id);
       if (register.status === 'SUBMITTED') throw conflict('REGISTER_SUBMITTED', 'This register has been submitted. Use a correction, or ask for it to be reopened.');
       if (register.academicYear.status === 'ARCHIVED') throw conflict('ACADEMIC_YEAR_LOCKED', `${register.academicYear.name} is archived`);
-      const { changed, tally } = await this.apply(tx, school.schoolId, school.userId, register, marks, events);
-      await announceAttendance(tx, register.unit.name, events);
+      const { changed, tally } = await this.apply(tx, school.schoolId, school.userId, register, marks);
       if (changed > 0) {
         await this.s.record(tx, 'ATTENDANCE_MARKED', school.schoolId, school.userId, {
           registerId: id, class: register.unit.name, date: isoDate(register.date), changed, bulk, byStatus: Object.entries(tally).map(([k, v]) => `${k}: ${v}`).join('; '),
@@ -293,15 +290,13 @@ export class AttendanceRegistersService {
 
   /** Applies one status to the chosen students (default: everyone still unmarked), never silently to anyone else. */
   async markAll(school: SchoolContext, scope: Scope, id: string, input: { statusId: string; enrollmentIds?: string[]; onlyUnmarked: boolean }) {
-    const events: AttendanceEvent[] = [];
     await this.s.write(school.schoolId, async (tx) => {
       const register = await this.openRegister(tx, school.schoolId, scope, id);
       if (register.status === 'SUBMITTED') throw conflict('REGISTER_SUBMITTED', 'This register has been submitted. Use a correction, or ask for it to be reopened.');
       const entries = await tx.attendanceEntry.findMany({ where: { schoolId: school.schoolId, registerId: id, ...(input.enrollmentIds ? { enrollmentId: { in: input.enrollmentIds } } : {}) } });
       if (input.enrollmentIds && entries.length !== new Set(input.enrollmentIds).size) throw invalid('enrollmentIds', 'A student in the request is not on this register');
       const targets = entries.filter((e) => !input.onlyUnmarked || e.statusId === null);
-      const { changed, tally } = await this.apply(tx, school.schoolId, school.userId, register, targets.map((e) => ({ enrollmentId: e.enrollmentId, statusId: input.statusId })), events);
-      await announceAttendance(tx, register.unit.name, events);
+      const { changed, tally } = await this.apply(tx, school.schoolId, school.userId, register, targets.map((e) => ({ enrollmentId: e.enrollmentId, statusId: input.statusId })));
       if (changed > 0) {
         await this.s.record(tx, 'ATTENDANCE_MARKED', school.schoolId, school.userId, {
           registerId: id, class: register.unit.name, date: isoDate(register.date), changed, bulk: true, byStatus: Object.entries(tally).map(([k, v]) => `${k}: ${v}`).join('; '), reopened: register.status === 'REOPENED',
@@ -338,9 +333,7 @@ export class AttendanceRegistersService {
     return this.get(school.schoolId, scope, id);
   }
 
-  /** `historical`: the day is long past, so nobody is told about it. */
-  async submitIn(tx: Tx, school: SchoolContext, scope: Scope, id: string, confirmIncomplete = false, { historical = false } = {}) {
-    const events: AttendanceEvent[] = [];
+  async submitIn(tx: Tx, school: SchoolContext, scope: Scope, id: string, confirmIncomplete = false) {
     const register = await this.openRegister(tx, school.schoolId, scope, id);
     if (register.status === 'SUBMITTED') throw conflict('REGISTER_ALREADY_SUBMITTED', 'This register has already been submitted');
     const unmarked = await tx.attendanceEntry.count({ where: { schoolId: school.schoolId, registerId: id, statusId: null } });
@@ -351,8 +344,6 @@ export class AttendanceRegistersService {
     await this.s.record(tx, 'ATTENDANCE_REGISTER_SUBMITTED', school.schoolId, school.userId, {
       registerId: id, class: register.unit.name, date: isoDate(register.date), session: register.sessionName, eligible: total, unmarked, resubmitted: register.reopenCount > 0,
     });
-    events.push({ type: 'attendance.submitted', schoolId: school.schoolId, registerId: id, unitId: register.unitId, date: isoDate(register.date), submittedByUserId: school.userId });
-    if (!historical) await announceAttendance(tx, register.unit.name, events);
   }
 
   async reopen(school: SchoolContext, scope: Scope, id: string, reason: string) {
@@ -369,7 +360,6 @@ export class AttendanceRegistersService {
 
   /** Changes one entry of a submitted register. The old value is kept in a correction, with the reason. */
   async correct(school: SchoolContext, scope: Scope, id: string, input: { enrollmentId: string; statusId: string; remark?: string | null; reason: string }) {
-    const events: AttendanceEvent[] = [];
     await this.s.write(school.schoolId, async (tx) => {
       const register = await this.openRegister(tx, school.schoolId, scope, id);
       if (register.status !== 'SUBMITTED') throw conflict('REGISTER_NOT_SUBMITTED', register.status === 'REOPENED' ? 'This register is open for editing; mark it directly' : 'Only submitted attendance is corrected; mark the draft directly');
@@ -386,8 +376,6 @@ export class AttendanceRegistersService {
       await this.s.record(tx, 'ATTENDANCE_CORRECTED', school.schoolId, school.userId, {
         registerId: id, entryId: entry.id, studentId: entry.studentId, class: register.unit.name, date: isoDate(register.date), previous: entry.statusName, next: status.name, reason: input.reason,
       });
-      events.push({ type: 'attendance.corrected', schoolId: school.schoolId, registerId: id, studentId: entry.studentId, enrollmentId: entry.enrollmentId, previous: entry.statusName, next: status.name, correctedByUserId: school.userId, unitId: register.unitId, date: isoDate(register.date) });
-      await announceAttendance(tx, register.unit.name, events);
     });
     return this.get(school.schoolId, scope, id);
   }

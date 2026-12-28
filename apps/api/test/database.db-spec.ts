@@ -73,6 +73,7 @@ describe('Database', () => {
       expect.stringMatching(/_school_accounts$/),
       expect.stringMatching(/_enrollment_electives$/),
       expect.stringMatching(/_exam_types$/),
+      expect.stringMatching(/_fixed_messages$/),
     ]);
   });
 
@@ -214,8 +215,8 @@ describe('Database', () => {
       for (const table of examHistory) expect(byTable[table], table).toEqual(['SELECT', 'INSERT']);
       // An overall result is recorded and changed only by a correction; it is never deleted.
       expect(byTable['exam_overall_results']).toEqual(['SELECT', 'INSERT', 'UPDATE']);
-      // Notification template versions and delivery attempts are insert-only; events, notifications and deliveries are never deleted.
-      const notificationHistory = ['notification_template_versions', 'notification_delivery_attempts', 'notification_contact_preference_changes'];
+      // Notification delivery attempts and contact preference changes are insert-only; events, notifications and deliveries are never deleted.
+      const notificationHistory = ['notification_delivery_attempts', 'notification_contact_preference_changes'];
       for (const table of notificationHistory) expect(byTable[table], table).toEqual(['SELECT', 'INSERT']);
       const notificationKept = ['notification_events', 'notifications', 'notification_deliveries', 'notification_contact_preferences'];
       for (const table of notificationKept) expect(byTable[table], table).toEqual(['SELECT', 'INSERT', 'UPDATE']);

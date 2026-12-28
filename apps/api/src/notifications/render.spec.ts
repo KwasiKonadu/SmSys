@@ -1,12 +1,6 @@
-import { emailHtml, fill, maskDestination, nextWindow, normalizePhone, render, retryDelayMs, templateProblems } from './render.js';
+import { emailHtml, fill, maskDestination, normalizePhone, render, retryDelayMs } from './render.js';
 
 describe('notification rendering', () => {
-  it('accepts only listed {{variables}}, never expressions', () => {
-    expect(templateProblems('Hello {{name}} and {{ name }}', ['name'], 'body')).toEqual([]);
-    expect(templateProblems('{{secret}}', ['name'], 'body')).toEqual(['body: {{secret}} is not available for this event']);
-    for (const bad of ['{{ name.constructor }}', '{{#each}}', '{{ 1+1 }}', '{{name', 'name}}']) expect(templateProblems(bad, ['name'], 'body').length, bad).toBeGreaterThan(0);
-  });
-
   it('fills once, so a value cannot add placeholders or line breaks to a subject', () => {
     expect(fill('Hi {{a}}', { a: '{{b}}', b: 'x' })).toBe('Hi {{b}}');
     expect(render('EMAIL', { subject: 'Re {{a}}', body: '{{a}}' }, { a: 'x\r\nBcc: evil' }).subject).toBe('Re x Bcc: evil');
@@ -26,11 +20,9 @@ describe('notification rendering', () => {
     expect(normalizePhone(null, 'GH')).toBeNull();
   });
 
-  it('bounds retries with growing delays, masks addresses and finds batch windows', () => {
+  it('bounds retries with growing delays, masks addresses', () => {
     expect([1, 2, 3, 4, 5].map(retryDelayMs)).toEqual([60_000, 300_000, 1_800_000, 7_200_000, null]);
     expect(maskDestination('ama@example.com')).toBe('a***@example.com');
     expect(maskDestination('+233241234567')).toBe('***567');
-    expect(nextWindow(new Date('2026-01-01T10:07:00Z'), 15).toISOString()).toBe('2026-01-01T10:15:00.000Z');
-    expect(nextWindow(new Date('2026-01-01T10:15:00Z'), 15).toISOString()).toBe('2026-01-01T10:30:00.000Z');
   });
 });

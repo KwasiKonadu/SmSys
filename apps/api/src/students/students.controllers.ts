@@ -7,13 +7,14 @@ import type { SchoolContext } from '../access/school-context.js';
 import type { AuthContext } from '../common/request.types.js';
 import { EnrollmentsService } from './enrollments.service.js';
 import { GuardiansService } from './guardians.service.js';
+import { SuspensionsService } from './suspensions.service.js';
 import { ProgressionService } from './progression.service.js';
 import { StudentDocumentsService } from './student-documents.service.js';
 import { StudentReportsService } from './student-reports.service.js';
 import {
   documentListQuery, documentParams, documentUpdateSchema, documentUploadQuery, electivesSchema, endEnrollmentSchema, enrollmentQuery, enrollSchema, guardianEndSchema,
   guardianListQuery, guardianSchema, guardianUpdateSchema, historyQuery, idParams, peopleQuery, personParams, placementSchema, progressionQuery,
-  progressionSchema, relationParams, reportQuery, studentQuery, studentSchema, studentStatusSchema, studentUpdateSchema,
+  progressionSchema, relationParams, reportQuery, studentQuery, studentSchema, studentStatusSchema, studentUpdateSchema, suspensionParams, suspensionSchema,
 } from './student-schemas.js';
 import { StudentsService } from './students.service.js';
 
@@ -33,6 +34,7 @@ export class StudentsController {
     private readonly reports: StudentReportsService,
     private readonly documents: StudentDocumentsService,
     private readonly guardians: GuardiansService,
+    private readonly suspensions: SuspensionsService,
     private readonly enrollments: EnrollmentsService,
   ) {}
 
@@ -174,6 +176,26 @@ export class StudentsController {
   @Post(':id/guardians/:relationId/end')
   guardianEnd(@CurrentSchool() school: Ctx, @CurrentAuth() auth: AuthContext, @Param({ schema: relationParams }) { id, relationId }: { id: string; relationId: string }, @Body({ schema: guardianEndSchema }) body: z.infer<typeof guardianEndSchema>) {
     return this.guardians.end(school.schoolId, auth.user.id, id, relationId, body);
+  }
+
+  // --- Suspensions ---
+  @RequireSchoolPermission(P.STUDENTS_READ)
+  @Get(':id/suspensions')
+  suspensionList(@CurrentSchool() school: Ctx, @Param({ schema: idParams }) { id }: Id) {
+    return this.suspensions.list(school.schoolId, id);
+  }
+
+  @RequireSchoolPermission(P.STUDENTS_MANAGE)
+  @Post(':id/suspensions')
+  suspend(@CurrentSchool() school: Ctx, @CurrentAuth() auth: AuthContext, @Param({ schema: idParams }) { id }: Id, @Body({ schema: suspensionSchema }) body: z.infer<typeof suspensionSchema>) {
+    return this.suspensions.suspend(school.schoolId, auth.user.id, id, body);
+  }
+
+  @RequireSchoolPermission(P.STUDENTS_MANAGE)
+  @HttpCode(200)
+  @Post(':id/suspensions/:suspensionId/lift')
+  lift(@CurrentSchool() school: Ctx, @CurrentAuth() auth: AuthContext, @Param({ schema: suspensionParams }) { id, suspensionId }: { id: string; suspensionId: string }) {
+    return this.suspensions.lift(school.schoolId, auth.user.id, id, suspensionId);
   }
 
   // --- Enrolment of one student ---

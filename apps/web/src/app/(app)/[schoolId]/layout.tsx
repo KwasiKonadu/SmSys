@@ -74,7 +74,7 @@ async function Frame({ params, children }: { params: Promise<{ schoolId: string 
       { href: reporting[0]?.href ?? "", label: "Reports", icon: "reporting" as const, show: reporting.length > 0, covers: reporting.map((tab) => tab.href) },
     ],
     [
-      { href: "/notifications", label: "Messaging", icon: "messaging" as const, show: ["read", "history.read", "preferences.manage"].some((k) => can.has(`school.notifications.${k}`)) },
+      { href: "/notifications", label: "Messaging", icon: "messaging" as const, show: can.has("school.notifications.read") },
       { href: "/data", label: "Import & export", icon: "data" as const, show: can.has("school.imports.read") || can.has("school.exports.manage") },
     ],
   ]
@@ -94,14 +94,6 @@ async function Frame({ params, children }: { params: Promise<{ schoolId: string 
       { href: "/settings", label: "Attendance settings", show: can.has("school.attendance.configuration.manage") },
     ] },
     { path: "", label: "Examination sections", tabs: examinations },
-    { path: "/notifications", label: "Notification sections", tabs: [
-      { href: "", label: "Overview", show: true },
-      { href: "/rules", label: "Events and recipients", show: can.has("school.notifications.read") },
-      { href: "/templates", label: "Templates", show: can.has("school.notifications.read") },
-      { href: "/contacts", label: "Contact preferences", show: can.has("school.notifications.preferences.manage") },
-      { href: "/history", label: "Delivery history", show: can.has("school.notifications.history.read") },
-      { href: "/history?status=FAILED", label: "Failed deliveries", show: can.has("school.notifications.history.read") },
-    ] },
     { path: "/teaching", label: "Teaching", tabs: [
       { href: "", label: "Classes", show: can.has("school.teaching.read") },
       { href: "/courses", label: "Courses", show: can.has("school.teaching.read") },

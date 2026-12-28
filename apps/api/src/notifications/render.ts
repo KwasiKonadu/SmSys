@@ -3,14 +3,6 @@ import type { Channel } from './catalogue.js';
 const PLACEHOLDER = /\{\{\s*([a-z_]+)\s*\}\}/g;
 export const LIMITS = { subject: 150, body: 4000, sms: 480 } as const;
 
-/** Why a template cannot be used. Only `{{name}}` of a listed variable is understood; nothing is ever evaluated. */
-export function templateProblems(text: string, variables: readonly string[], field: string) {
-  const problems: string[] = [];
-  for (const match of text.matchAll(PLACEHOLDER)) if (!variables.includes(match[1])) problems.push(`${field}: {{${match[1]}}} is not available for this event`);
-  if (/\{\{|\}\}/.test(text.replace(PLACEHOLDER, ''))) problems.push(`${field}: only simple {{variable}} placeholders are allowed`);
-  return problems;
-}
-
 // eslint-disable-next-line no-control-regex -- removing control characters is the point
 const clean = (value: string) => value.replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, ' ');
 export const oneLine = (value: string) => clean(value).replace(/\s+/g, ' ').trim();
@@ -49,6 +41,3 @@ export const MAX_ATTEMPTS = 5;
 const BACKOFF_MINUTES = [1, 5, 30, 120];
 /** How long to wait after the given attempt (1-based), or null when there are none left. */
 export const retryDelayMs = (attempts: number) => (attempts >= MAX_ATTEMPTS ? null : BACKOFF_MINUTES[Math.min(attempts - 1, BACKOFF_MINUTES.length - 1)] * 60_000);
-
-/** The next boundary of a batching window, counted from midnight UTC. */
-export const nextWindow = (now: Date, minutes: number) => new Date(Math.ceil((now.getTime() + 1) / (minutes * 60_000)) * minutes * 60_000);

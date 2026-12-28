@@ -1,5 +1,4 @@
 import type { Prisma } from '../generated/prisma/client.js';
-import { announce } from '../notifications/announce.js';
 import { schoolDate } from '../school-config/business-date.js';
 import type { SchoolConfigService } from '../school-config/config-support.js';
 import { fmt, Money, totalsFor } from './fee-support.js';
@@ -47,13 +46,6 @@ export async function applyFees(tx: Prisma.TransactionClient, config: SchoolConf
       }),
     );
   }
-  await announce(
-    tx,
-    created.map((row) => ({
-      schoolId, type: 'fee.assigned' as const, dedupeKey: `fee.assigned:${row.id}`, actorUserId, studentId: row.studentId, refs: { assignmentId: row.id },
-      vars: { fee_name: row.description, amount: row.amount.toFixed(2), currency: row.currency },
-    })),
-  );
   if (only) {
     const [row] = created;
     await config.record(tx, 'FEE_ASSIGNMENT_CHANGED', schoolId, actorUserId, {

@@ -33,7 +33,7 @@ async function Content({ search }: { search: Search }) {
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between">
         <h1 className="page-title">Notifications</h1>
-        <Link className="text-sm link" href="/notifications/preferences">Preferences</Link>
+        <Link className="text-sm link" href="/notifications/preferences">Devices</Link>
       </div>
       <nav aria-label="Filter" className="flex gap-4 text-sm">
         {([["All", undefined], ["Unread", "true"], ["Read", "false"]] as const).map(([label, value]) => (

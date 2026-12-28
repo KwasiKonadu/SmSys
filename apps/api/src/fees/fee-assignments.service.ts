@@ -5,7 +5,6 @@ import { nameOf } from '../students/student-support.js';
 import { uniqueViolation } from '../staff/staff-support.js';
 import type { AssignmentQuery } from './fee-schemas.js';
 import { FeeSupport, fmt, Money, statusOf, totalsFor } from './fee-support.js';
-import { announce } from '../notifications/announce.js';
 import { schoolDate } from '../school-config/business-date.js';
 import { presentReplacement, replacementInclude } from './fee-payments.service.js';
 
@@ -83,9 +82,6 @@ const enrollmentInclude = {
 type EnrollmentRow = Prisma.EnrollmentGetPayload<{ include: typeof enrollmentInclude }>;
 
 
-const assigned = (schoolId: string, actorUserId: string, studentId: string, row: { id: string; description: string; amount: { toFixed(places: number): string }; currency: string }) => ({
-  schoolId, type: 'fee.assigned' as const, dedupeKey: `fee.assigned:${row.id}`, actorUserId, studentId, refs: { assignmentId: row.id }, vars: { fee_name: row.description, amount: row.amount.toFixed(2), currency: row.currency },
-});
 @Injectable()
 export class FeeAssignmentsService {
   constructor(private readonly s: FeeSupport) {}
@@ -189,7 +185,6 @@ export class FeeAssignmentsService {
         const fee = await this.applicableFee(tx, schoolId, e);
         if (!fee) throw conflict('NO_APPLICABLE_FEE', `No active fee is configured for ${e.unit.name} in ${e.year.name}`);
         const row = await tx.feeAssignment.create({ data: this.snapshot(schoolId, actorUserId, await schoolDate(tx, schoolId), e, fee) });
-        await announce(tx, [assigned(schoolId, actorUserId, e.studentId, row)]);
         await this.s.record(tx, 'FEE_ASSIGNMENT_CHANGED', schoolId, actorUserId, {
           action: 'assigned', assignmentId: row.id, enrollmentId, studentId: e.studentId, academicYear: e.year.name, class: e.unit.name, description: fee.name, amount: fmt(fee.amount), currency: fee.currency,
         });
@@ -233,7 +228,6 @@ export class FeeAssignmentsService {
       // The original stops being current first, so the one-current-fee rule admits the replacement.
       await tx.feeAssignment.update({ where: { id }, data: { supersededAt: new Date() } });
       const replacement = fee ? await tx.feeAssignment.create({ data: this.snapshot(schoolId, actorUserId, await schoolDate(tx, schoolId), e, fee) }) : null;
-      if (replacement) await announce(tx, [assigned(schoolId, actorUserId, e.studentId, replacement)]);
       await tx.feeAssignmentCorrection.create({ data: { schoolId, assignmentId: id, replacementId: replacement?.id ?? null, reason: input.reason, correctedByUserId: actorUserId } });
       await this.s.record(tx, 'FEE_ASSIGNMENT_CHANGED', schoolId, actorUserId, {
         action: replacement ? 'corrected' : 'withdrawn', assignmentId: id, replacementId: replacement?.id ?? null, enrollmentId: e.id, studentId: e.studentId, reason: input.reason,

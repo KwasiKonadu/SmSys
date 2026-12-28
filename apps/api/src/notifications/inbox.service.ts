@@ -6,24 +6,19 @@ import type { Env } from '../config/env.validation.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { conflict, invalid, notFound } from '../school-config/config-support.js';
-import { CATEGORIES, CHANNELS, type Channel, definitionOf } from './catalogue.js';
-import { ContactsService } from './contacts.service.js';
-import { EligibilityService, type Payload } from './eligibility.service.js';
 import { CHANNEL_PROVIDERS, type ChannelProvider } from './providers.js';
 import { allowedEndpoint, DEFAULT_PUSH_HOSTS, endpointHash, seal } from './subscription-crypto.js';
 
 const MAX_SUBSCRIPTIONS = 10;
 const shown = { school: { select: { id: true, name: true, status: true } }, event: { select: { payload: true } } } satisfies Prisma.NotificationInclude;
 
-/** What belongs to the signed-in person: their notifications, preferences and push subscriptions. */
+/** What belongs to the signed-in person: their notifications and push subscriptions. */
 @Injectable()
 export class InboxService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly config: ConfigService<Env, true>,
-    private readonly eligibility: EligibilityService,
-    private readonly contacts: ContactsService,
     @Inject(CHANNEL_PROVIDERS) private readonly providers: ChannelProvider[],
   ) {}
 
@@ -36,12 +31,10 @@ export class InboxService {
    * A notification is history, but what it says is shown only while the person may still see the records it came
    * from. Otherwise only its category, school and time remain.
    */
-  private async present(userId: string, n: Prisma.NotificationGetPayload<{ include: typeof shown }>) {
-    const definition = definitionOf(n.eventType);
-    const visible = n.mandatory || (!!definition && n.school.status !== 'SUSPENDED'
-      && (await this.eligibility.memberMayRead(this.prisma, n.schoolId, userId, definition, n.event.payload as unknown as Payload)));
+  private present(n: Prisma.NotificationGetPayload<{ include: typeof shown }>) {
+    // Only account notices are shown here, and those stay readable.
     return {
-      id: n.id, title: visible ? n.title : 'No longer available', body: visible ? n.body : 'You no longer have access to this information.', redacted: !visible,
+      id: n.id, title: n.title, body: n.body, redacted: false,
       category: n.category, school: { id: n.school.id, name: n.school.name }, createdAt: n.createdAt.toISOString(), readAt: n.readAt?.toISOString() ?? null,
     };
   }
@@ -53,15 +46,14 @@ export class InboxService {
       this.prisma.notification.count({ where }),
       this.unreadCount(userId),
     ]);
-    const items = [];
-    for (const row of rows) items.push(await this.present(userId, row));
+    const items = rows.map((row) => this.present(row));
     return { items, total, page: q.page, pageSize: q.pageSize, unread: unread.unread };
   }
 
   async one(userId: string, id: string) {
     const row = await this.prisma.notification.findFirst({ where: { ...this.mine(userId), id }, include: shown });
     if (!row) throw notFound('Notification');
-    return this.present(userId, row);
+    return this.present(row);
   }
 
   async unreadCount(userId: string) {
@@ -78,39 +70,6 @@ export class InboxService {
   async markAll(userId: string, input: { ids?: string[]; schoolId?: string }) {
     await this.prisma.notification.updateMany({ where: { ...this.mine(userId, input.schoolId), readAt: null, ...(input.ids && { id: { in: input.ids } }) }, data: { readAt: new Date() } });
     return this.unreadCount(userId);
-  }
-
-  private async membership(userId: string, schoolId: string) {
-    if (!(await this.prisma.schoolMembership.findFirst({ where: { userId, schoolId, status: 'ACTIVE', ...VERIFIED_ACCESS } }))) throw notFound('School');
-  }
-
-  async preferences(userId: string, schoolId: string) {
-    await this.membership(userId, schoolId);
-    const rows = await this.prisma.notificationPreference.findMany({ where: { userId, schoolId } });
-    return {
-      categories: CATEGORIES,
-      channels: CHANNELS.map((channel) => ({ channel, available: channel === 'IN_APP' || this.providers.some((p) => p.channel === channel) })),
-      preferences: rows.map((r) => ({ category: r.category, channel: r.channel, enabled: r.enabled })),
-      // An unsubscribe link or a STOP reply for one of this account's addresses.
-      contactOptOuts: await this.contacts.accountBlocks(userId, schoolId),
-    };
-  }
-
-  async savePreferences(userId: string, input: { schoolId: string; preferences: { category: string; channel: Channel; enabled: boolean }[] }) {
-    await this.membership(userId, input.schoolId);
-    const keys = input.preferences.map((p) => `${p.category}:${p.channel}`);
-    if (new Set(keys).size !== keys.length) throw invalid('preferences', 'A preference is given twice');
-    await this.prisma.$transaction(async (tx) => {
-      for (const p of input.preferences) {
-        const where = { userId_schoolId_category_channel: { userId, schoolId: input.schoolId, category: p.category, channel: p.channel } };
-        await tx.notificationPreference.upsert({ where, create: { userId, schoolId: input.schoolId, ...p }, update: { enabled: p.enabled } });
-      }
-      await this.audit.record({
-        type: 'NOTIFICATION_PREFERENCE_CHANGED', actorUserId: userId, userId, schoolId: input.schoolId,
-        metadata: { changes: input.preferences.map((p) => `${p.category}/${p.channel}=${p.enabled ? 'on' : 'off'}`).join('; ') },
-      }, tx);
-    });
-    return this.preferences(userId, input.schoolId);
   }
 
   // --- Push subscriptions ---

@@ -551,6 +551,8 @@ export interface StudentPage {
   pageSize: number;
 }
 
+export interface Suspension { id: string; reason: string; startsOn: string; endsOn: string | null; liftedAt: string | null; state: "CURRENT" | "UPCOMING" | "ENDED" | "LIFTED"; createdAt: string }
+
 export interface StudentProfile {
   id: string;
   personId: string;

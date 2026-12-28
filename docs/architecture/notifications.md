@@ -1,7 +1,8 @@
 # Notifications and communication: design
 
-A module inside the API. Business modules announce events; the notification module decides, from each school's
-rules, who is told and how. No broker: PostgreSQL is the queue.
+A module inside the API. Business modules announce events; the notification module sends each one to fixed
+recipients on every channel they can be reached by. There are no per-school rules, templates or preferences to set up.
+No broker: PostgreSQL is the queue.
 
 ## Flow
 
@@ -9,21 +10,21 @@ rules, who is told and how. No broker: PostgreSQL is the queue.
    module depends on the notification module) inside its own transaction. This inserts
    `notification_events` rows (the outbox). If the business change rolls back, so does the event; if it commits, the
    event cannot be lost. `(school, dedupe key)` is unique, so a repeated announcement is ignored.
-2. **Fan out** (worker). A pending event is locked (`FOR UPDATE SKIP LOCKED`), matched with the school's rule,
-   recipients are resolved, templates rendered, and `notifications` (one per recipient) and `notification_deliveries`
+2. **Fan out** (worker). A pending event is locked (`FOR UPDATE SKIP LOCKED`), its fixed recipients are resolved,
+   the built-in text rendered, and `notifications` (one per recipient) and `notification_deliveries`
    (one per channel) written, all in one transaction. In-app delivery is complete at this point.
 3. **Deliver** (worker). A due delivery is claimed with a token and a lease, the provider is called **outside** any
    transaction, and the outcome is written only if the claim is still held. Each attempt is recorded.
 
 The originating module decides that an event happened and which records it concerns. The notification module never
-decides eligibility; it only finds the contacts of the people a school's rule names for those records.
+decides eligibility; it only finds the contacts of the people the event names for those records.
 
 ## Delivery lifecycle
 
 `PENDING` → `PROCESSING` → `SENT` (provider accepted) | `RETRY_SCHEDULED` → `PROCESSING` | `FAILED`.
 `DELIVERED` is used only when delivery is confirmed: in-app today, since no configured provider reports receipts.
-`SKIPPED` records why nothing was sent: `NO_ADDRESS`, `NO_SUBSCRIPTION`, `PREFERENCE_OFF`, `OPTED_OUT`,
-`SCHOOL_SUSPENDED`, `NOT_ELIGIBLE`, `SUPERSEDED`, `RULE_CHANGED`, `CHANNEL_UNAVAILABLE`.
+`SKIPPED` records why nothing was sent: `NO_ADDRESS`, `OPTED_OUT`, `SCHOOL_SUSPENDED`, `NOT_ELIGIBLE`, `SUPERSEDED`, `CHANNEL_UNAVAILABLE`.
+A way the recipient simply does not have (no account, no phone, no device) is not listed at all.
 `CANCELLED` is a pending delivery withdrawn by an administrator.
 
 - At most 5 attempts, waiting 1, 5, 30 and 120 minutes. A permanent provider refusal fails at once.
@@ -44,69 +45,56 @@ decides eligibility; it only finds the contacts of the people a school's rule na
 
 A channel with no provider is never reported as sent: its deliveries are `SKIPPED` as `CHANNEL_UNAVAILABLE`.
 
-## Events
+## Events and recipients
 
-Only events the application already has. `school.*` and `staff.*` are **mandatory**: always sent in-app (and by email
-for school events) and not affected by rules or preferences. Every other event is configured by the school, and
-nothing is sent to guardians or students until the school turns it on.
+Fixed in `notifications/catalogue.ts`:
 
-## Recipients
+| Event | Goes to |
+| --- | --- |
+| `student.enrolled` | The email given for the student, otherwise the primary guardian (email only) |
+| `fee.payment_received` | The primary guardian |
+| `exam.results_finalized` | The primary guardian and the student; one message per student, when all their results are final |
+| `student.suspended` | The primary guardian and the student |
+| `school.*`, `staff.*` | **Mandatory** notices to the person or the school's administrators (below) |
 
-A rule lists audiences: guardians of the student (all, primary contacts, financial or educational responsibility),
-the student, the teachers of the class, members holding a school role, a school-defined recipient group, or named
-members. Each event allows only the audiences that make sense for it. A member must be active and hold the read
-permission of the originating module, so a notification never shows someone what that module would not. Contacts
-without accounts (guardians, students, unlinked staff) can only receive email or SMS. Addresses are read when
-sending and are never stored on the notification.
-
-## Templates
-
-One per school, event and channel, with immutable versions. Text with `{{variable}}` placeholders only, limited to
-the variables of the event; nothing is evaluated. Email HTML is escaped, subjects cannot contain line breaks, SMS is
-flattened and capped. Each delivery keeps its rendered text and the template version used, so later edits change
-nothing already created. Built-in defaults apply where a school has no active template.
+Guardians and students without accounts can only receive email or SMS. Addresses are read when sending and are never
+stored on the notification. The text is built in, with `{{variable}}` placeholders filled once; nothing is evaluated.
+Email HTML is escaped, subjects cannot contain line breaks, SMS is flattened and capped.
 
 ## Contact preferences
 
-Guardians, students and staff without accounts have email and SMS preferences of their own, per school:
+Guardians, students and staff without accounts can opt out of email (unsubscribe link) and SMS (`STOP` reply):
 
 | Recorded on | By | Lifted by |
 | --- | --- | --- |
-| The person or staff record | An administrator | An administrator |
-| The record and the address | The recipient's unsubscribe link | An administrator, confirming consent with a note |
+| The record and the address | The recipient's unsubscribe link | Nothing in the application |
 | The phone number, in every school | An SMS `STOP` reply | Only a `START` reply from that phone |
 
 A preference on a person covers every student they are linked to and no one else. One on an address covers that
-inbox or phone, whoever's record holds it. The current state and an insert-only history (source, actor, time) are
-kept. School rules and templates never touch either.
+inbox or phone, whoever's record holds it., with an insert-only history (source, actor, time).
 
-**Precedence:** nothing is sent if *any* applicable choice says no: the account's own preference, or a contact
-opt-out on the record or address. A "yes" in one never overrides a "no" in another. An unsubscribe link sent to an
-account holder turns off email in that account's preferences, which they can turn back on.
+**Precedence:** nothing is sent if a contact opt-out on the record or address says no.
 
-**Mandatory notices** are the only ones that pass preferences, opt-outs and school suspension:
+**Mandatory notices** are the only ones that pass opt-outs and school suspension:
 `school.status_changed` (to administrators), `staff.account_linked` and `school.registration_approved` (to the person
 concerned). They go only to account holders, in-app and by email, never by SMS or push.
 
 ## Eligibility at sending time
 
 Immediately before each provider call, and on every retry, the worker checks again that: the school is not
-suspended; the announced fact still holds (absence not corrected, fee not superseded, payment not reversed, results
-not returned); the rule still includes the channel; the recipient is still named by it (guardian link, membership,
-account, permission and class or subject scope); and no preference or opt-out says no. Otherwise the delivery is
-`SKIPPED` with the reason and is not retried. A preference changed while a provider call is already under way cannot
+suspended; the announced fact still holds (payment not reversed, suspension not lifted); the recipient is still the one the
+event names (still the primary guardian, still an administrator); and no opt-out says no. Otherwise the delivery is
+`SKIPPED` with the reason and is not retried. An opt-out made while a provider call is already under way cannot
 recall that message; it applies to every later attempt and message.
 
 ## In-app visibility
 
-Notifications are kept, but their title and text are shown only while the reader may still see the source records
-(permission and scope; ordinary ones not while the school is suspended). Otherwise only category, school and time
-are returned. The unread count counts them without revealing anything. A push message already shown on a device
-cannot be withdrawn.
+Only the mandatory notices reach an inbox, because only they go to account holders. They stay readable. The unread
+count covers them. A push message already shown on a device cannot be withdrawn.
 
 ## Privacy and retention
 
-Default texts carry no scores, grades or reasons. Push endpoints and keys are encrypted at rest and limited to known
+Default texts carry no scores or grades. The suspension message states the reason given. Push endpoints and keys are encrypted at rest and limited to known
 push services. Provider credentials exist only in the environment. Failure details are fixed categories and status
 codes, never provider response bodies. After `NOTIFICATION_RETENTION_DAYS` (90) the text of email, SMS and push
 deliveries is erased; metadata and in-app notifications are kept.

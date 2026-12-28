@@ -9,6 +9,7 @@ const past = date.refine((d) => d < latestDateAnywhere(), 'Date of birth must be
 export const schoolParams = z.object({ schoolId: z.uuid() });
 export const idParams = z.object({ schoolId: z.uuid(), id: z.uuid() });
 export const documentParams = z.object({ schoolId: z.uuid(), id: z.uuid(), documentId: z.uuid() });
+export const suspensionParams = z.object({ schoolId: z.uuid(), id: z.uuid(), suspensionId: z.uuid() });
 export const relationParams = z.object({ schoolId: z.uuid(), id: z.uuid(), relationId: z.uuid() });
 export const personParams = z.object({ schoolId: z.uuid(), personId: z.uuid() });
 
@@ -133,6 +134,10 @@ export const guardianUpdateSchema = z
   })
   .strict();
 export const guardianEndSchema = z.object({ endedOn: date.optional(), expectedUpdatedAt }).strict();
+export const suspensionSchema = z
+  .object({ reason: z.string().trim().min(3, 'Give the reason').max(500), startsOn: date, endsOn: date.nullable().optional() })
+  .strict()
+  .refine((v) => !v.endsOn || v.endsOn >= v.startsOn, { path: ['endsOn'], message: 'The last day cannot be before the first' });
 export const guardianListQuery = z.object({ includeEnded: z.stringbool().default(false) });
 export const peopleQuery = z.object({ search: z.string().trim().min(2).max(100) });
 
