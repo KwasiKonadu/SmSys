@@ -4,6 +4,7 @@ import { AuditService } from '../audit/audit.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { AuditEventType } from '../generated/prisma/enums.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { viewingRights } from '../procurement/request-support.js';
 import { conflict, notFound } from '../school-config/config-support.js';
 import { CHANNELS, definitionOf } from './catalogue.js';
 import { CHANNEL_PROVIDERS, type ChannelProvider } from './providers.js';
@@ -61,7 +62,9 @@ export class NotificationAdminService {
     const r = await this.prisma.notificationDelivery.findFirst({ where: { id, schoolId: school.schoolId }, include: { notification: true, attemptLog: { orderBy: [{ finishedAt: 'asc' }, { id: 'asc' }] } } });
     if (!r) throw notFound('Delivery');
     return {
-      ...this.row(r), provider: r.provider, providerReference: r.providerReference, destinationHint: r.destinationHint, content: { subject: r.subject, body: r.body },
+      ...this.row(r), provider: r.provider, providerReference: r.providerReference, destinationHint: r.destinationHint,
+      // Watching messages is not leave to read procurement requests.
+      content: r.notification.eventType.startsWith('procurement.') && !(await viewingRights(this.prisma, school.schoolId, school.userId)).all ? null : { subject: r.subject, body: r.body },
       history: r.attemptLog.map((a) => ({ attempt: a.attempt, startedAt: a.startedAt.toISOString(), finishedAt: a.finishedAt.toISOString(), outcome: a.outcome, failureCategory: a.failureCategory, detail: a.detail })),
     };
   }

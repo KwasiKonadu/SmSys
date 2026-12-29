@@ -20,6 +20,7 @@ import { DataModule } from './data/data.module.js';
 import { ExamsModule } from './exams/exams.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { FeesModule } from './fees/fees.module.js';
+import { ProcurementModule } from './procurement/procurement.module.js';
 import { ReportingModule } from './reporting/reporting.module.js';
 import { StudentsModule } from './students/students.module.js';
 import { SchoolsModule } from './schools/schools.module.js';
@@ -38,6 +39,7 @@ import { UsersModule } from './users/users.module.js';
     StaffModule,
     StudentsModule,
     FeesModule,
+    ProcurementModule,
     AttendanceModule,
     ExamsModule,
     NotificationsModule,

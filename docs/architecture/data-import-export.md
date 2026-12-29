@@ -111,8 +111,8 @@ manifest.json                   format, version, database schema, school, time, 
                                 record counts, dependencies, what is not included
 ```
 
-Modules are `school`, `academic`, `staff`, `students`, `fees`, `attendance`, `exams`, `communication`, `data`
-and `audit`. `dependsOn` lists the files holding the rows that a file's foreign keys point to. The audit and
+Modules are `school`, `academic`, `staff`, `students`, `fees`, `attendance`, `exams`, `communication`,
+`procurement`, `data` and `audit`. `dependsOn` lists the files holding the rows that a file's foreign keys point to. The audit and
 history files may also name people who are not members.
 
 The package is written to a temporary file as it is read: rows come from database cursors 500 at a time and

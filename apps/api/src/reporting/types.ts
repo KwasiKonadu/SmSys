@@ -6,7 +6,7 @@ import type { ReportFilters } from './filters.js';
 
 export type Db = Prisma.TransactionClient;
 
-export const CATEGORIES = ['Students', 'Staff', 'Fees', 'Attendance', 'Examinations', 'Operations'] as const;
+export const CATEGORIES = ['Students', 'Staff', 'Fees', 'Attendance', 'Examinations', 'Procurement', 'Operations'] as const;
 export type Category = (typeof CATEGORIES)[number];
 
 /** `code` is a stored state, shown in words. */
@@ -59,6 +59,8 @@ export interface ReportDefinition {
   category: Category;
   /** All of these are needed. */
   permissions: SchoolPermissionKey[];
+  /** Any one of these may stand in for the first of `permissions`. */
+  alternatives?: SchoolPermissionKey[];
   /** Also needed to export it. */
   exportPermissions?: SchoolPermissionKey[];
   filters: (keyof ReportFilters)[];
@@ -71,9 +73,15 @@ export interface ReportDefinition {
   scope?: 'attendance' | 'exams';
   columns: Column[];
   sort: { column: string; direction: 'asc' | 'desc' };
+  /** A column that sorts by another value the query returns, such as a number behind a reference. */
+  sortBy?: Record<string, string>;
+  /** What this report calls a filter, where the shared name would not say which date or value is meant. */
+  labels?: Partial<Record<keyof ReportFilters, string>>;
+  /** A file of it begins each row with the school's name. */
+  namesSchool?: boolean;
   /**
    * The rows as one SQL query naming every column by its key, plus `_id` (unique, keeps pages stable) and
-   * optionally `_studentId` / `_staffId` for links. Sorting, paging and export are applied around it.
+   * optionally `_studentId` / `_staffId` / `_requestId` for links. Sorting, paging and export are applied around it.
    */
   query?(ctx: ReportContext, filters: ReportFilters): Prisma.Sql | Promise<Prisma.Sql>;
   /** Instead of `query`, for figures a module service already works out. Small results only. */

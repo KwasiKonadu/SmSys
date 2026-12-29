@@ -7,6 +7,7 @@ import { ExamsModule } from '../exams/exams.module.js';
 import { PrismaModule } from '../prisma/prisma.module.js';
 import { SchoolsModule } from '../schools/schools.module.js';
 import { DashboardService } from './dashboard.service.js';
+import { ProcurementDashboardService } from './procurement-dashboard.service.js';
 import { ReportExportsService } from './report-exports.service.js';
 import { ReportingController } from './reporting.controller.js';
 import { ReportingService } from './reporting.service.js';
@@ -15,7 +16,7 @@ import { ReportingService } from './reporting.service.js';
 @Module({
   imports: [AccessModule, PrismaModule, AuditModule, AttendanceModule, ExamsModule, SchoolsModule, DataModule],
   controllers: [ReportingController],
-  providers: [ReportingService, DashboardService, ReportExportsService],
+  providers: [ReportingService, DashboardService, ProcurementDashboardService, ReportExportsService],
   exports: [ReportingService],
 })
 export class ReportingModule {}

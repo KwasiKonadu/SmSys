@@ -1,4 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { type Env, parseOrigins } from '../config/env.validation.js';
+import { requestValues } from '../procurement/notification-content.js';
 import type { NotificationEvent, Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { nameOf } from '../students/student-support.js';
@@ -20,6 +23,7 @@ export class FanOutService {
     private readonly prisma: PrismaService,
     private readonly eligibility: EligibilityService,
     @Inject(CHANNEL_PROVIDERS) private readonly providers: ChannelProvider[],
+    private readonly config: ConfigService<Env, true>,
   ) {}
 
   /** Processes one pending event. Returns false when there is none. */
@@ -62,14 +66,21 @@ export class FanOutService {
     const withdrawn = await this.eligibility.withdrawn(tx, schoolId, event.type, definition, payload);
 
     const school = await tx.school.findUniqueOrThrow({ where: { id: schoolId }, select: { name: true } });
+    // A message about a procurement request says what it is about, and an email says where to open it.
+    const requestId = event.type.startsWith('procurement.') ? payload.refs?.requestId : undefined;
+    const request = requestId ? await requestValues(tx, event, payload.refs!) : null;
+    const [origin] = parseOrigins(this.config.get('WEB_ORIGIN', { infer: true }));
     const student = payload.studentId ? await tx.student.findFirst({ where: { id: payload.studentId, schoolId }, include: { person: true } }) : null;
     const userIds = recipients.flatMap((r) => (r.userId ? [r.userId] : []));
     const subscribed = new Set((await tx.pushSubscription.findMany({ where: { userId: { in: userIds }, revokedAt: null }, select: { userId: true } })).map((s) => s.userId));
     const now = new Date();
 
     for (const recipient of recipients) {
-      const values = { ...payload.vars, school_name: school.name, recipient_name: recipient.name, ...(student && { student_name: nameOf(student.person) }) };
-      const contentFor = (channel: Channel) => render(channel, definition, values);
+      const values = { ...payload.vars, ...request, school_name: school.name, recipient_name: recipient.name, ...(student && { student_name: nameOf(student.person) }) };
+      const contentFor = (channel: Channel) => {
+        const content = render(channel, definition, values);
+        return channel === 'EMAIL' && requestId ? { ...content, body: `${content.body}\n\nOpen the request: ${origin}/${schoolId}/procurement/requests/${requestId}` } : content;
+      };
       const own = contentFor('IN_APP');
       const already = await tx.notification.findFirst({ where: { eventId: event.id, recipientType: recipient.type, recipientRefId: recipient.refId }, select: { id: true } });
       if (already) continue;

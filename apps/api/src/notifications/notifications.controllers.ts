@@ -38,7 +38,7 @@ export class InboxController {
   constructor(private readonly inbox: InboxService) {}
 
   @Authenticated() @Get()
-  list(@CurrentAuth() a: Auth, @Query({ schema: inboxQuery }) q: { page: number; pageSize: number; unread?: 'true' | 'false'; schoolId?: string }) { return this.inbox.list(a.user.id, q); }
+  list(@CurrentAuth() a: Auth, @Query({ schema: inboxQuery }) q: { page: number; pageSize: number; unread?: 'true' | 'false'; schoolId?: string; topic?: 'procurement' }) { return this.inbox.list(a.user.id, q); }
   @Authenticated() @Get('unread-count')
   unread(@CurrentAuth() a: Auth) { return this.inbox.unreadCount(a.user.id); }
   @Authenticated() @HttpCode(200) @Post('read-all')

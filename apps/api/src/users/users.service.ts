@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { holdAccessGrantForAccount } from '../access/access-grant-lock.js';
 import { AuditService } from '../audit/audit.service.js';
 import { SessionService } from '../auth/session.service.js';
 import type { UserStatus } from '../generated/prisma/enums.js';
@@ -26,6 +27,7 @@ export class UsersService {
       if (!user) throw new NotFoundException('User not found');
       if (user.status === status) return;
 
+      if (status === 'ACTIVE') await holdAccessGrantForAccount(tx, userId);
       await tx.user.update({ where: { id: userId }, data: { status } });
       await this.audit.record(
         {

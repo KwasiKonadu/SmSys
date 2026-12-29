@@ -249,7 +249,9 @@ The invitee creates an account for this school, or accepts while signed in to th
 | `school_admin` | every school permission, including managing members |
 | `teacher` | attendance and score entry, limited to their teaching assignments |
 | `registrar` | students, guardians, documents, enrolment and progression |
-| `bursar` | fee configuration, charges, payments, reversals and fee reports |
+| `bursar` | fee configuration, charges, payments, reversals and fee reports; the procurement catalogue and all requests |
+| `staff` | raising [procurement](procurement.md) requests and following their own |
+| `approver` | reviewing, approving and rejecting other people's procurement requests |
 
 The roles are fixed (`schools/standard-roles.ts`); there is no custom role editor. A member may hold several. Their
 access can be suspended, removed or restored; it takes effect on their next request, and records that name them
@@ -260,5 +262,8 @@ Invitation links are handed over by a person, so taking one up does not verify t
 until the account is verified. The primary administrator designation moves only by an offer the recipient accepts.
 See [accounts](../development/accounts.md). There is no self-service role request and no custom role editor.
 
+`teacher`, `registrar` and `bursar` can also raise procurement requests.
+
 A release that adds permissions must also add them, by migration, to existing `school_admin` roles; the other
-fixed roles are brought up to date the next time they are handed out.
+fixed roles are brought up to date the next time they are handed out. Procurement added its permissions to the
+existing `teacher`, `registrar` and `bursar` roles too, so that nobody has to have their role handed out again.

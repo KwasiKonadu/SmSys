@@ -15,5 +15,6 @@ behind significant technical decisions.
 - [Notifications and communication](notifications.md)
 - [Data import, export and migration](data-import-export.md)
 - [Reporting and dashboards](reporting.md)
+- [Procurement](procurement.md)
 - [Dates and time](business-dates.md)
 - [Modules and their dependencies](modules.md)

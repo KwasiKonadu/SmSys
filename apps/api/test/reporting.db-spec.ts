@@ -128,7 +128,7 @@ describe('Reports and dashboard', () => {
     it('lists every report once with its metadata, and runs each with every column as the sort', async () => {
       const { items } = (await s.admin.client.get(`${s.base}/reporting/reports`).expect(200)).body;
       expect(items.map((i: { key: string }) => i.key).sort()).toEqual(reporting.all().map((r) => r.key).sort());
-      expect(items.length).toBe(44);
+      expect(items.length).toBe(50);
       for (const report of items) {
         expect(report).toMatchObject({ name: expect.any(String), description: expect.any(String), category: expect.any(String), dateContext: expect.any(String), formats: ['CSV', 'XLSX'] });
         await s.admin.client.get(`${s.base}/reporting/reports/${report.key}`).expect(200);

@@ -11,6 +11,9 @@ export const PAYMENT_STATUSES = ['UNPAID', 'PARTIALLY_PAID', 'PAID', 'REVERSED']
 export const PAYMENT_STATES = ['all', 'valid', 'reversed'] as const;
 export const RESULT_STATUSES = ['INCOMPLETE', 'CALCULATED', 'UNDER_REVIEW', 'APPROVED', 'FINALIZED'] as const;
 
+export const REQUEST_STATUSES = ['DRAFT', 'SUBMITTED', 'BLOCKED', 'APPROVED', 'REJECTED', 'CANCELLED', 'EVER_SUBMITTED'] as const;
+export const PRIORITIES = ['NORMAL', 'HIGH', 'URGENT'] as const;
+
 export const reportFilters = z
   .object({
     academicYearId: id,
@@ -34,6 +37,14 @@ export const reportFilters = z
     resultStatus: oneOf(...RESULT_STATUSES),
     /** The name of one of the school's attendance statuses. */
     attendanceStatus: z.string().trim().min(1).max(60).optional(),
+    /** Part of a procurement reference, reason, item or requester's name. */
+    search: z.string().trim().max(100).transform((v) => v || undefined).optional(),
+    requestStatus: oneOf(...REQUEST_STATUSES),
+    priority: oneOf(...PRIORITIES),
+    procurementCategoryId: id,
+    /** The staff record of whoever raised a request. */
+    requesterId: id,
+    approvalLevel: z.coerce.number().int().min(1).max(100).optional(),
     from: date,
     to: date,
     date,
@@ -58,11 +69,17 @@ export const FILTER_LABELS: Record<keyof ReportFilters, string> = {
   studentStatus: 'Student status', staffStatus: 'Staff status', enrollmentStatus: 'Enrolment status', paymentStatus: 'Payment status', paymentState: 'Payments',
   resultStatus: 'Result status', attendanceStatus: 'Attendance status', from: 'From', to: 'To', date: 'Date', minAbsences: 'At least this many absences',
   examinationBatch: 'Examination batch (1 is the latest)',
+  search: 'Search', requestStatus: 'Request status', priority: 'Priority', procurementCategoryId: 'Category', requesterId: 'Requester', approvalLevel: 'Level reached',
 };
 
 export const words = (v: string) => v.charAt(0).toUpperCase() + v.slice(1).toLowerCase().replace(/_/g, ' ');
 
 export const ENUM_OPTIONS: Partial<Record<keyof ReportFilters, readonly string[]>> = {
   studentStatus: STUDENT_STATUSES, staffStatus: STAFF_STATUSES, enrollmentStatus: ENROLLMENT_STATUSES,
-  paymentStatus: PAYMENT_STATUSES, paymentState: PAYMENT_STATES, resultStatus: RESULT_STATUSES,
+  paymentStatus: PAYMENT_STATUSES, paymentState: PAYMENT_STATES, resultStatus: RESULT_STATUSES, requestStatus: REQUEST_STATUSES, priority: PRIORITIES,
+};
+
+/** Where an option says more than its stored value does. */
+export const OPTION_WORDS: Partial<Record<keyof ReportFilters, Record<string, string>>> = {
+  requestStatus: { SUBMITTED: 'Awaiting approval', EVER_SUBMITTED: 'Submitted at any time' },
 };

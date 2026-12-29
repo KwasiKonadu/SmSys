@@ -2,6 +2,9 @@ import { VERIFIED_ACCESS } from '../access/verified-access.js';
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { RecipientType } from '../generated/prisma/enums.js';
+import { keysOf } from '../procurement/notify.js';
+import { mayOpen, viewingRights } from '../procurement/request-support.js';
+import { MAX_LEVELS } from '../procurement/workflow-schemas.js';
 import { nameOf } from '../students/student-support.js';
 import { type AudienceType, CHANNELS, type Channel, type EventDefinition } from './catalogue.js';
 
@@ -35,6 +38,11 @@ export class EligibilityService {
       holds = (await client.studentSuspension.count({ where: { schoolId, id: refs.suspensionId, liftedAt: null } })) > 0;
     } else if (eventType === 'school.status_changed') {
       holds = school.status.toLowerCase().replaceAll('_', ' ') === payload.vars.school_status;
+    } else if (eventType === 'procurement.awaiting_approval' && refs.requestId) {
+      // Decided or cancelled since: there is nothing left to ask for.
+      holds = (await client.procurementRequest.count({ where: { schoolId, id: refs.requestId, status: 'SUBMITTED', currentLevel: Number(refs.level) } })) > 0;
+    } else if (eventType.startsWith('procurement.') && payload.userId) {
+      holds = (await client.schoolMembership.count({ where: { schoolId, userId: payload.userId, status: 'ACTIVE' } })) > 0;
     }
     return holds ? null : 'SUPERSEDED';
   }
@@ -57,6 +65,29 @@ export class EligibilityService {
         if (user) add({ type: 'USER', refId: user.id, userId: user.id, name: user.fullName, hasEmail: true, hasPhone: false });
       } else if (audience === 'ADMINISTRATORS') {
         for (const m of await client.schoolRoleAssignment.findMany({ where: { schoolId, schoolRole: { key: ADMIN_ROLE } }, select: { membership: { select: { userId: true } } } })) administrators.add(m.membership.userId);
+      } else if (audience === 'PROCUREMENT_APPROVERS') {
+        // Whoever may approve or reject it. UNION names someone holding both once.
+        const deciders = await client.$queryRaw<{ id: string; full_name: string }[]>`
+          SELECT u.id, u.full_name FROM (
+            SELECT user_id FROM procurement_eligible_approvers(${schoolId}::uuid, 'school.procurement.requests.approve')
+            UNION
+            SELECT user_id FROM procurement_eligible_approvers(${schoolId}::uuid, 'school.procurement.requests.reject')) e
+          JOIN users u ON u.id = e.user_id
+          WHERE u.id <> ${payload.refs?.requesterUserId ?? null}::uuid`;
+        for (const u of deciders) add({ type: 'USER', refId: u.id, userId: u.id, name: u.full_name, hasEmail: true, hasPhone: false });
+      } else if (audience === 'PROCUREMENT_INVOLVED' && payload.refs?.requestId) {
+        const { requestId, requesterUserId } = payload.refs;
+        // Those who decided on it, and those who were actually told it was waiting for them.
+        const [decided, asked] = await Promise.all([
+          client.procurementDecision.findMany({ where: { schoolId, requestId }, select: { decidedByUserId: true } }),
+          client.notification.findMany({
+            where: { schoolId, inApp: true, event: { type: 'procurement.awaiting_approval', dedupeKey: { in: keysOf(requestId, MAX_LEVELS) } } },
+            select: { recipientUserId: true },
+          }),
+        ]);
+        const ids = [...decided.map((d) => d.decidedByUserId), ...asked.flatMap((n) => (n.recipientUserId ? [n.recipientUserId] : []))];
+        const users = await client.user.findMany({ where: { id: { in: ids, not: requesterUserId }, status: 'ACTIVE' }, select: { id: true, fullName: true } });
+        for (const u of users) add({ type: 'USER', refId: u.id, userId: u.id, name: u.fullName, hasEmail: true, hasPhone: false });
       } else if (audience === 'PRIMARY_GUARDIAN') {
         for (const person of await primaryGuardians()) add({ type: 'GUARDIAN', refId: person.id, userId: null, name: nameOf(person), hasEmail: !!person.email, hasPhone: !!(person.phone ?? person.altPhone) });
       } else if (audience === 'STUDENT') {
@@ -77,6 +108,14 @@ export class EligibilityService {
       const staff = await client.staff.findFirst({ where: { schoolId, userId }, select: { phone: true } });
       add({ type: 'USER', refId: userId, userId, name: user.fullName, hasEmail: true, hasPhone: !!staff?.phone });
     }
-    return [...found.values()];
+    const people = [...found.values()];
+    const requesterUserId = payload.refs?.requesterUserId;
+    if (!requesterUserId) return people;
+    // Nothing about a procurement request goes to someone who could not open it now.
+    const allowed: Recipient[] = [];
+    for (const person of people) {
+      if (person.userId && mayOpen(await viewingRights(client, schoolId, person.userId), person.userId, requesterUserId)) allowed.push(person);
+    }
+    return allowed;
   }
 }

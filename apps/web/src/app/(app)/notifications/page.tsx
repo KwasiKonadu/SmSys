@@ -23,7 +23,8 @@ async function Content({ search }: { search: Search }) {
   const q = await search;
   const unread = q.unread === "true" || q.unread === "false" ? q.unread : undefined;
   const page = Math.max(1, Number(q.page) || 1);
-  const query = (p: number, filter = unread) => `?page=${p}${filter ? `&unread=${filter}` : ""}`;
+  const topic = q.topic === "procurement" ? q.topic : undefined;
+  const query = (p: number, filter = unread, about = topic) => `?page=${p}${filter ? `&unread=${filter}` : ""}${about ? `&topic=${about}` : ""}`;
   const result = await serverGet<Inbox>(`/me/notifications${query(page)}&pageSize=20`);
   if (result.status === "unauthenticated") redirect("/login?reason=expired");
   if (result.status !== "ok") return <Alert tone="error">Your notifications could not be loaded.</Alert>;
@@ -39,6 +40,7 @@ async function Content({ search }: { search: Search }) {
         {([["All", undefined], ["Unread", "true"], ["Read", "false"]] as const).map(([label, value]) => (
           <Link key={label} href={`/notifications${query(1, value) }`} aria-current={unread === value ? "page" : undefined} className={unread === value ? "font-semibold" : "underline"}>{label}</Link>
         ))}
+        <Link href={`/notifications${query(1, unread, topic ? undefined : "procurement")}`} aria-current={topic ? "true" : undefined} className={topic ? "font-semibold" : "underline"}>Procurement only</Link>
       </nav>
       <InboxList items={data.items} unread={data.unread} />
       {data.total > data.pageSize && <Pager page={data.page} pageSize={data.pageSize} total={data.total} href={(p) => `/notifications${query(p)}`} />}

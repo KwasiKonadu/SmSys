@@ -12,7 +12,7 @@ export type AccessRequirement =
   | { kind: 'public' }
   | { kind: 'authenticated' }
   | { kind: 'platform'; permission: PlatformPermissionKey }
-  | { kind: 'school'; permission: SchoolPermissionKey };
+  | { kind: 'school'; permission: SchoolPermissionKey; or?: SchoolPermissionKey[] };
 
 const require_ = (requirement: AccessRequirement) =>
   SetMetadata(ACCESS_REQUIREMENT, requirement);
@@ -46,6 +46,13 @@ export const RequirePlatformPermission = (permission: PlatformPermissionKey) =>
  */
 export const RequireSchoolPermission = (permission: SchoolPermissionKey) =>
   require_({ kind: 'school', permission });
+
+/**
+ * As above, where any one of several permissions is enough. What each of them then shows is for the handler to
+ * decide.
+ */
+export const RequireAnySchoolPermission = (permission: SchoolPermissionKey, ...or: SchoolPermissionKey[]) =>
+  require_({ kind: 'school', permission, or });
 
 export const CurrentAuth = createParamDecorator((_: unknown, context: ExecutionContext) => {
   const { auth } = context.switchToHttp().getRequest<AccessRequest>();

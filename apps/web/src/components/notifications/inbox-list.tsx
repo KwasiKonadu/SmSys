@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useMutation } from "@/components/school/use-mutation";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/section";
@@ -23,6 +24,7 @@ export function InboxList({ items, unread }: { items: InboxItem[]; unread: numbe
                 <p className={n.readAt ? "" : "font-semibold"}>{n.title}{!n.readAt && <span className="sr-only"> (unread)</span>}</p>
                 <p className="whitespace-pre-line">{n.body}</p>
                 <p className="text-muted-foreground">{n.school.name} · {formatDate(n.createdAt)}</p>
+                {n.link && <Link className="link" href={n.link}>Open request<span className="sr-only">: {n.title}</span></Link>}
               </div>
               {!n.readAt && <Button variant="secondary" disabled={busy !== null} onClick={() => run(n.id, `/me/notifications/${n.id}/read`, { json: {} })}>Mark as read</Button>}
             </li>

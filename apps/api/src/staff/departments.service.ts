@@ -123,6 +123,9 @@ export class DepartmentsService {
       if (department._count.members > 0) {
         throw conflict('DEPARTMENT_IN_USE', `${department._count.members} staff belong to this department. Remove them first, or mark the department inactive.`);
       }
+      if ((await tx.procurementRequest.count({ where: { schoolId, departmentId: id } })) > 0) {
+        throw conflict('DEPARTMENT_IN_USE', 'This department has procurement requests. Mark it inactive instead; the history is kept.');
+      }
       await tx.staffDepartment.delete({ where: { id } });
       await this.s.record(tx, 'STAFF_DEPARTMENT_CHANGED', schoolId, actorUserId, { action: 'department_deleted', departmentId: id, name: department.name });
       return { deleted: true };

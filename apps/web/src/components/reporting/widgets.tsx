@@ -37,13 +37,13 @@ export function Stat({ label, value, href, wholeCard, icon: Icon, hint, tone = "
 export const Stats = ({ children }: { children: React.ReactNode }) => <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{children}</dl>;
 
 /** Labelled horizontal bars for comparing amounts; every value is also written out. */
-export function BarList({ label, items }: { label: string; items: { key: string; label: string; value: number }[] }) {
+export function BarList({ label, items }: { label: string; items: { key: string; label: string; value: number; href?: string }[] }) {
   const most = Math.max(1, ...items.map((i) => i.value));
   return (
     <ul aria-label={label} className="flex flex-col gap-2 text-sm">
       {items.map((i) => (
         <li key={i.key} className="grid grid-cols-[minmax(6rem,12rem)_1fr_3rem] items-center gap-2">
-          <span className="truncate">{i.label}</span>
+          {i.href ? <Link className="truncate link" href={i.href}>{i.label}</Link> : <span className="truncate">{i.label}</span>}
           <span aria-hidden className="h-2.5 rounded-full bg-navy-50">
             <span className="block h-full rounded-full bg-linear-to-r from-[#4776e6] to-[#8e54e9]" style={{ width: `${(i.value / most) * 100}%` }} />
           </span>

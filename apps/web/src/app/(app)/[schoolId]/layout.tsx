@@ -27,6 +27,7 @@ async function Frame({ params, children }: { params: Promise<{ schoolId: string 
   const can = await schoolPermissions(schoolId);
 
   const reports = [...can].some((k) => k.endsWith(".reports.read") || k === "school.reports.operational.read");
+  const allRequests = can.has("school.procurement.requests.read") || can.has("school.procurement.requests.approve") || can.has("school.procurement.requests.reject");
   // School-wide upkeep lives together: one sidebar entry, with each of these as a tab.
   const management = [
     { href: "/academic-years", label: "Academic years", show: can.has("school.academic.read") },
@@ -46,12 +47,23 @@ async function Frame({ params, children }: { params: Promise<{ schoolId: string 
 
   // Every report is reached from here, whichever area it is about.
   const reporting = [
-    { href: "/reporting", label: "All reports", show: reports },
+    { href: "/reporting", label: "All reports", show: reports || allRequests },
     { href: "/reports", label: "Staff", show: can.has("school.staff.reports.read") },
     { href: "/student-reports", label: "Students", show: can.has("school.students.reports.read") },
     { href: "/fees/reports", label: "Fees", show: can.has("school.fees.reports.read") },
     { href: "/attendance/reports", label: "Attendance", show: can.has("school.attendance.reports.read") },
     { href: "/exams/reports", label: "Examinations", show: can.has("school.exams.reports.read") },
+  ].filter((tab) => tab.show);
+
+  // Seeing every request comes with reading them all, or with approving or rejecting them; the waiting list is for deciders.
+  const procurement = [
+    { href: "/procurement/requests", label: "My requests", show: can.has("school.procurement.requests.read_own") },
+    { href: "/procurement/approvals", label: "Approvals", show: can.has("school.procurement.requests.approve") || can.has("school.procurement.requests.reject") },
+    { href: "/procurement/all", label: "All requests", show: allRequests },
+    { href: "/procurement/dashboard", label: "Overview", show: allRequests || can.has("school.procurement.requests.read_own") },
+    { href: "/procurement/catalogue", label: "Supply catalogue", show: can.has("school.procurement.catalogue.read") },
+    { href: "/procurement/categories", label: "Categories", show: can.has("school.procurement.catalogue.read") },
+    { href: "/procurement/approval-settings", label: "Approval settings", show: can.has("school.procurement.workflows.manage") },
   ].filter((tab) => tab.show);
 
   // In the order people use them, in groups that the sidebar draws a line between.
@@ -68,6 +80,7 @@ async function Frame({ params, children }: { params: Promise<{ schoolId: string 
     [
       { href: "/staff", label: "Staff", icon: "staff" as const, show: can.has("school.staff.read") },
       { href: "/teaching", label: "Teaching", icon: "teaching" as const, show: can.has("school.teaching.read") },
+      { href: procurement[0]?.href ?? "/procurement", label: "Procurement", icon: "procurement" as const, show: procurement.length > 0, covers: ["/procurement"] },
       { href: management[0]?.href ?? "", label: "Management", icon: "management" as const, show: management.length > 0, covers: management.map((tab) => tab.href) },
     ],
     [
@@ -99,6 +112,7 @@ async function Frame({ params, children }: { params: Promise<{ schoolId: string 
       { href: "/courses", label: "Courses", show: can.has("school.teaching.read") },
       { href: "/teachers", label: "Teachers", show: can.has("school.teaching.read") },
     ] },
+    { path: "/procurement", label: "Procurement sections", tabs: procurement.map((tab) => ({ ...tab, href: tab.href.replace("/procurement", "") })) },
     { path: "/data", label: "Data", tabs: [
       { href: "", label: "Imports", show: can.has("school.imports.read") },
       { href: "/templates", label: "Mapping templates", show: can.has("school.imports.read") },

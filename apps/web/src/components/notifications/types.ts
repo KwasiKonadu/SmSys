@@ -10,7 +10,7 @@ export const REASON_LABELS: Record<string, string> = {
   PROVIDER_REFUSED: "The provider refused it", PROVIDER_UNAVAILABLE: "The provider was unavailable", NETWORK: "Could not reach the provider", SUBSCRIPTION_GONE: "The device is no longer registered", ABANDONED: "Interrupted repeatedly", CONTENT_EXPIRED: "Message text no longer kept",
 };
 
-export interface InboxItem { id: string; title: string; body: string; category: string; school: { id: string; name: string }; createdAt: string; readAt: string | null }
+export interface InboxItem { id: string; title: string; body: string; /** where to see what it is about, when the reader may */ link: string | null; category: string; school: { id: string; name: string }; createdAt: string; readAt: string | null }
 export interface Inbox { items: InboxItem[]; total: number; page: number; pageSize: number; unread: number }
 export interface Devices { available: boolean; publicKey: string | null; items: { id: string; label: string | null; createdAt: string }[] }
 export interface DeliveryRow {
@@ -29,4 +29,9 @@ export const MESSAGES: { type: string; label: string; to: string; when: string }
   { type: "fee.payment_received", label: "Fee payment", to: "The primary guardian", when: "A payment is recorded" },
   { type: "exam.results_finalized", label: "Results are final", to: "The primary guardian and the student", when: "All of a student's results in an examination are finalized" },
   { type: "student.suspended", label: "Suspension", to: "The primary guardian and the student", when: "A student is suspended" },
+  { type: "procurement.awaiting_approval", label: "Request to decide", to: "Everyone who may approve or reject it, except who asked", when: "A procurement request is submitted or reaches its next level" },
+  { type: "procurement.level_approved", label: "Level approved", to: "The requester", when: "A level approves and another follows" },
+  { type: "procurement.approved", label: "Request approved", to: "The requester", when: "The last level approves" },
+  { type: "procurement.rejected", label: "Request rejected", to: "The requester", when: "A request is rejected" },
+  { type: "procurement.cancelled", label: "Request cancelled", to: "Those asked to decide it", when: "A submitted request is cancelled" },
 ];

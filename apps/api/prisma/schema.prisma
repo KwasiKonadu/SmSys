@@ -111,10 +111,19 @@ model School {
 
   adminTransfers PrimaryAdminTransfer[]
 
-  accounts User[] @relation("SchoolAccounts")
+  accounts            User[]               @relation("SchoolAccounts")
   enrollmentElectives EnrollmentElective[]
-  examTypes          ExamType[]
-  examTypeComponents ExamTypeComponent[]
+  examTypes           ExamType[]
+  examTypeComponents  ExamTypeComponent[]
+
+  procurementCategories       ProcurementCategory[]
+  procurementItems            ProcurementItem[]
+  procurementRequestCounter   ProcurementRequestCounter?
+  procurementRequests         ProcurementRequest[]
+  procurementRequestLines     ProcurementRequestLine[]
+  procurementWorkflowVersions ProcurementWorkflowVersion[]
+  procurementWorkflowLevels   ProcurementWorkflowLevel[]
+  procurementDecisions        ProcurementDecision[]
 
   @@index([status])
   @@map("schools")
@@ -224,6 +233,15 @@ enum AuditEventType {
   EXAM_RESULTS_FINALIZED
   EXAM_RESULT_CORRECTED
   EXAM_EXPORTED
+  /// Procurement catalogue items and categories.
+  PROCUREMENT_CATALOGUE_CHANGED
+  /// Approval workflow versions, levels and approvers.
+  PROCUREMENT_WORKFLOW_CHANGED
+  /// A request created, edited or cancelled (`metadata.action`).
+  PROCUREMENT_REQUEST_CHANGED
+  PROCUREMENT_REQUEST_SUBMITTED
+  /// An approval or rejection at one level.
+  PROCUREMENT_REQUEST_DECIDED
   NOTIFICATION_CONFIGURATION_CHANGED
   NOTIFICATION_TEMPLATE_CHANGED
   NOTIFICATION_RULE_CHANGED
@@ -357,10 +375,13 @@ model SchoolMembership {
   user   User   @relation(fields: [userId, schoolId], references: [id, schoolId], onDelete: Restrict)
   school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
 
-  roleAssignments    SchoolRoleAssignment[]
-  staffProfiles      Staff[]
+  roleAssignments SchoolRoleAssignment[]
+  staffProfiles   Staff[]
 
   adminTransfers PrimaryAdminTransfer[]
+
+  procurementRequests    ProcurementRequest[]
+  procurementDecisions   ProcurementDecision[]
 
   @@unique([userId, schoolId])
   // Target of composite foreign keys, so that dependants cannot cross schools.
@@ -421,6 +442,7 @@ model SchoolRole {
 
   permissions SchoolRolePermission[]
   assignments SchoolRoleAssignment[]
+
 
   @@unique([schoolId, key])
   @@unique([schoolId, id])
@@ -1128,6 +1150,8 @@ model Staff {
   teaching            TeachingAssignment[]
   attendanceRegisters AttendanceRegister[]
 
+  procurementRequests ProcurementRequest[]
+
   @@unique([schoolId, id])
   @@unique([schoolId, staffNumberKey])
   /// One account is linked to at most one staff profile in a school.
@@ -1151,6 +1175,8 @@ model StaffDepartment {
   school  School                  @relation(fields: [schoolId], references: [id], onDelete: Restrict)
   head    Staff?                  @relation("DepartmentHead", fields: [schoolId, headStaffId], references: [schoolId, id], onDelete: Restrict)
   members StaffDepartmentMember[]
+
+  procurementRequests ProcurementRequest[]
 
   @@unique([schoolId, id])
   @@unique([schoolId, nameKey])
@@ -2942,4 +2968,222 @@ model PrimaryAdminTransfer {
   @@index([schoolId])
   @@index([toUserId])
   @@map("primary_admin_transfers")
+}
+
+// --- Procurement ---------------------------------------------------------
+// The school's own staff asking for things. Database triggers in the migration
+// hold the rules: who may raise, submit and decide a request, and what is frozen.
+
+enum ProcurementRecordStatus {
+  ACTIVE
+  INACTIVE
+
+  @@map("procurement_record_status")
+}
+
+enum ProcurementRequestStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+  CANCELLED
+
+  @@map("procurement_request_status")
+}
+
+enum ProcurementPriority {
+  NORMAL
+  HIGH
+  URGENT
+
+  @@map("procurement_priority")
+}
+
+enum ProcurementDecisionKind {
+  APPROVED
+  REJECTED
+
+  @@map("procurement_decision_kind")
+}
+
+model ProcurementCategory {
+  id        String                  @id @default(uuid(7)) @db.Uuid
+  schoolId  String                  @map("school_id") @db.Uuid
+  name      String
+  nameKey   String                  @map("name_key")
+  status    ProcurementRecordStatus @default(ACTIVE)
+  createdAt DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime                @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  school School            @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  items  ProcurementItem[]
+
+  @@unique([schoolId, id])
+  @@unique([schoolId, nameKey])
+  @@map("procurement_categories")
+}
+
+model ProcurementItem {
+  id          String                  @id @default(uuid(7)) @db.Uuid
+  schoolId    String                  @map("school_id") @db.Uuid
+  categoryId  String?                 @map("category_id") @db.Uuid
+  name        String
+  nameKey     String                  @map("name_key")
+  description String?
+  /// Unit of measurement, such as "box" or "ream".
+  unit        String
+  status      ProcurementRecordStatus @default(ACTIVE)
+  createdAt   DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime                @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // Optional picture, kept in object storage.
+  imageStorageKey  String?   @unique @map("image_storage_key")
+  imageContentType String?   @map("image_content_type")
+  imageSizeBytes   Int?      @map("image_size_bytes")
+  imageSha256      String?   @map("image_sha256")
+  imageUpdatedAt   DateTime? @map("image_updated_at") @db.Timestamptz(3)
+  createdByUserId  String?   @map("created_by_user_id") @db.Uuid
+  updatedByUserId  String?   @map("updated_by_user_id") @db.Uuid
+
+  school   School                   @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  category ProcurementCategory?     @relation(fields: [schoolId, categoryId], references: [schoolId, id], onDelete: Restrict)
+  lines    ProcurementRequestLine[]
+
+  @@unique([schoolId, id])
+  @@unique([schoolId, nameKey])
+  @@index([schoolId, categoryId])
+  @@map("procurement_items")
+}
+
+/// The last reference number given out in a school.
+model ProcurementRequestCounter {
+  schoolId   String @id @map("school_id") @db.Uuid
+  lastNumber Int    @default(0) @map("last_number")
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+
+  @@map("procurement_request_counters")
+}
+
+model ProcurementRequest {
+  id                String                   @id @default(uuid(7)) @db.Uuid
+  schoolId          String                   @map("school_id") @db.Uuid
+  /// Assigned by the database when the draft is created; any value sent is replaced.
+  number            Int                      @default(0)
+  requesterStaffId  String                   @map("requester_staff_id") @db.Uuid
+  /// The account that raised it, which may never decide it.
+  requesterUserId   String                   @map("requester_user_id") @db.Uuid
+  departmentId      String?                  @map("department_id") @db.Uuid
+  neededBy          DateTime?                @map("needed_by") @db.Date
+  priority          ProcurementPriority      @default(NORMAL)
+  reason            String
+  /// The school's currency when the draft was made; estimated costs are in it.
+  currency          String
+  status            ProcurementRequestStatus @default(DRAFT)
+  workflowVersionId String?                  @map("workflow_version_id") @db.Uuid
+  currentLevel      Int?                     @map("current_level")
+  submittedAt       DateTime?                @map("submitted_at") @db.Timestamptz(3)
+  decidedAt         DateTime?                @map("decided_at") @db.Timestamptz(3)
+  cancelledAt       DateTime?                @map("cancelled_at") @db.Timestamptz(3)
+  createdAt         DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  school          School                      @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  requesterStaff  Staff                       @relation(fields: [schoolId, requesterStaffId], references: [schoolId, id], onDelete: Restrict)
+  requester       SchoolMembership            @relation(fields: [requesterUserId, schoolId], references: [userId, schoolId], onDelete: Restrict)
+  department      StaffDepartment?            @relation(fields: [schoolId, departmentId], references: [schoolId, id], onDelete: Restrict)
+  workflowVersion ProcurementWorkflowVersion? @relation(fields: [schoolId, workflowVersionId], references: [schoolId, id], onDelete: Restrict)
+  lines           ProcurementRequestLine[]
+  decisions       ProcurementDecision[]
+
+  @@unique([schoolId, id])
+  @@unique([schoolId, number])
+  @@index([schoolId, status])
+  @@index([schoolId, requesterUserId])
+  @@index([schoolId, requesterStaffId])
+  @@index([schoolId, departmentId])
+  @@map("procurement_requests")
+}
+
+model ProcurementRequestLine {
+  id                String   @id @default(uuid(7)) @db.Uuid
+  schoolId          String   @map("school_id") @db.Uuid
+  requestId         String   @map("request_id") @db.Uuid
+  position          Int
+  /// Absent for something that is not in the catalogue.
+  itemId            String?  @map("item_id") @db.Uuid
+  /// What was asked for, as worded at the time: later catalogue changes do not rewrite it.
+  description       String
+  unit              String
+  quantity          Decimal  @db.Decimal(12, 3)
+  specifications    String?
+  estimatedUnitCost Decimal? @map("estimated_unit_cost") @db.Decimal(14, 2)
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  school  School             @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  request ProcurementRequest @relation(fields: [schoolId, requestId], references: [schoolId, id], onDelete: Restrict)
+  item    ProcurementItem?   @relation(fields: [schoolId, itemId], references: [schoolId, id], onDelete: Restrict)
+
+  @@unique([schoolId, id])
+  @@unique([requestId, position])
+  @@index([schoolId, requestId])
+  @@index([schoolId, itemId])
+  @@map("procurement_request_lines")
+}
+
+/// One arrangement of approval levels. Once activated it never changes; a new arrangement is a new version.
+model ProcurementWorkflowVersion {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  schoolId        String    @map("school_id") @db.Uuid
+  version         Int
+  isActive        Boolean   @default(false) @map("is_active")
+  activatedAt     DateTime? @map("activated_at") @db.Timestamptz(3)
+  createdByUserId String?   @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  school   School                     @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  levels   ProcurementWorkflowLevel[]
+  requests ProcurementRequest[]
+
+  @@unique([schoolId, id])
+  @@unique([schoolId, version])
+  @@map("procurement_workflow_versions")
+}
+
+model ProcurementWorkflowLevel {
+  id        String @id @default(uuid(7)) @db.Uuid
+  schoolId  String @map("school_id") @db.Uuid
+  versionId String @map("version_id") @db.Uuid
+  position  Int
+  name      String
+
+  school    School                     @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  version   ProcurementWorkflowVersion @relation(fields: [schoolId, versionId], references: [schoolId, id], onDelete: Restrict)
+
+  @@unique([schoolId, id])
+  @@unique([versionId, position])
+  @@index([schoolId, versionId])
+  @@map("procurement_workflow_levels")
+}
+
+/// Insert-only.
+model ProcurementDecision {
+  id              String                  @id @default(uuid(7)) @db.Uuid
+  schoolId        String                  @map("school_id") @db.Uuid
+  requestId       String                  @map("request_id") @db.Uuid
+  level           Int
+  decision        ProcurementDecisionKind
+  comment         String?
+  decidedByUserId String                  @map("decided_by_user_id") @db.Uuid
+  decidedAt       DateTime                @default(now()) @map("decided_at") @db.Timestamptz(3)
+
+  school    School             @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  request   ProcurementRequest @relation(fields: [schoolId, requestId], references: [schoolId, id], onDelete: Restrict)
+  decidedBy SchoolMembership   @relation(fields: [decidedByUserId, schoolId], references: [userId, schoolId], onDelete: Restrict)
+
+  @@unique([schoolId, id])
+  @@unique([schoolId, requestId, level])
+  @@index([schoolId, decidedByUserId])
+  @@map("procurement_decisions")
 }

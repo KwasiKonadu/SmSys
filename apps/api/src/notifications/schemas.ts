@@ -19,7 +19,7 @@ export const activityQuery = z.object({
   to: day.optional(),
 });
 
-export const inboxQuery = z.object({ ...page, unread: z.enum(['true', 'false']).optional(), schoolId: z.uuid().optional() });
+export const inboxQuery = z.object({ ...page, unread: z.enum(['true', 'false']).optional(), schoolId: z.uuid().optional(), topic: z.enum(['procurement']).optional() });
 export const readAllSchema = z.object({ ids: z.array(z.uuid()).min(1).max(100).optional(), schoolId: z.uuid().optional() }).strict();
 export const subscriptionSchema = z
   .object({ endpoint: z.url().max(1000), keys: z.object({ p256dh: z.string().min(20).max(200), auth: z.string().min(8).max(100) }).strict(), label: z.string().trim().max(80).optional() })

@@ -1,3 +1,4 @@
+import { holdAccessGrant } from '../access/access-grant-lock.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { AccountService } from '../auth/account.service.js';
@@ -281,6 +282,7 @@ export class InvitationsService {
     invitation: { id: string; schoolId: string; schoolRoleId: string },
     userId: string,
   ) {
+    await holdAccessGrant(tx, invitation.schoolId);
     // The first of two concurrent acceptances wins.
     const { count } = await tx.schoolInvitation.updateMany({
       where: { id: invitation.id, acceptedAt: null, revokedAt: null },

@@ -12,9 +12,10 @@ export const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (c) => ({
 export const fill = (text: string, values: Record<string, string>) => text.replace(PLACEHOLDER, (_m, name: string) => oneLine(values[name] ?? ''));
 
 /** The text for one channel. Subjects never contain line breaks; SMS is one short line. */
-export function render(channel: Channel, template: { subject: string; body: string }, values: Record<string, string>) {
+export function render(channel: Channel, template: { subject: string; body: string; brief?: string }, values: Record<string, string>) {
+  const short = channel === 'SMS' || channel === 'PUSH';
   const subject = oneLine(fill(template.subject, values)).slice(0, LIMITS.subject);
-  const filled = clean(fill(template.body, values));
+  const filled = clean(fill((short && template.brief) || template.body, values));
   const body = channel === 'SMS' ? oneLine(filled).slice(0, LIMITS.sms) : filled.slice(0, LIMITS.body);
   return { subject, body };
 }

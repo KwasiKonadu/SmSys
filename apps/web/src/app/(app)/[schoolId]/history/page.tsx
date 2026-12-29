@@ -28,7 +28,7 @@ async function Content({ params }: { params: Promise<{ schoolId: string }> }) {
   return (
     <div className="flex flex-col gap-6">
       <h1 className="page-title">Configuration history</h1>
-      <Section title="Recent changes" description="Who changed the school's settings, calendar, structure and subjects, newest first.">
+      <Section title="Recent changes" description="Who changed the school's settings, calendar, structure, subjects, supply catalogue and approval workflow, newest first.">
         {result.data.events.length === 0 ? (
           <p className="text-sm text-muted-foreground">Nothing has been changed yet.</p>
         ) : (
