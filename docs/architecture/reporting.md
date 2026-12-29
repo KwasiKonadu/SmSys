@@ -80,11 +80,16 @@ M payment method, St student, Sf staff, Dt date range, plus named status filters
 | exam-incomplete, exam-missing-scores | Y, P, E, U, Su | exams.reports.read |
 | exam-overall-results | Y, P, E, U, St | exams.reports.read, .history.read, .scope.all |
 | exam-corrections (S) | Y, P, E, U, Su | exams.reports.read, .history.read, .results.correct |
+| procurement-requests, -status, -approvals, -value, -requesters | Dt (created), search, request status, priority, D, category, requester, level | procurement.requests.read **or** .approve **or** .reject |
+| procurement-pending | as above without request status | as above |
 | school-setup | none | reports.operational.read |
 | academic-year-overview | Y | reports.operational.read |
 | import-history | Dt (upload) | imports.read |
 | export-history | Dt (request) | exports.manage |
 | notification-deliveries | Dt (created) | notifications.history.read |
+
+Procurement reports are the one place where any of several permissions will do (`alternatives` on the
+definition), because approving or rejecting already opens every request. See [procurement](procurement.md).
 
 Unsupported filters, another school's identifiers, a period or examination of another year and reversed date
 ranges are refused. Filters default to everything ("All") unless noted. Lists are paged (50 a page, at most 200)

@@ -8,7 +8,7 @@ export interface FilterInfo { key: string; label: string; type: "choice" | "date
 export interface ReportResult {
   /** Set by reports that search part of what matched at a time. */
   coverage: null | { complete: boolean; batch: number; batches: number; from: number; to: number; total: number; description: string };
-  columns: Column[]; rows: (Record<string, Value> & { studentId?: string; staffId?: string })[]; total: number; page: number; pageSize: number;
+  columns: Column[]; rows: (Record<string, Value> & { studentId?: string; staffId?: string; requestId?: string })[]; total: number; page: number; pageSize: number;
   sort: { column: string; direction: "asc" | "desc" }; summary: { label: string; value: Value }[]; notes: string[]; generatedAt: string;
 }
 export interface ReportFile { id: string; label: string; format: string; status: string; requestedAt: string; records: number | null; error: string | null }

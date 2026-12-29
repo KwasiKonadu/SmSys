@@ -73,6 +73,13 @@ describe('Database', () => {
       expect.stringMatching(/_school_accounts$/),
       expect.stringMatching(/_enrollment_electives$/),
       expect.stringMatching(/_exam_types$/),
+      expect.stringMatching(/_fixed_messages$/),
+      expect.stringMatching(/_procurement$/),
+      expect.stringMatching(/_procurement_permission_approval$/),
+      expect.stringMatching(/_procurement_catalogue$/),
+      expect.stringMatching(/_procurement_submission$/),
+      expect.stringMatching(/_procurement_priority$/),
+      expect.stringMatching(/_procurement_history_index$/),
     ]);
   });
 
@@ -214,8 +221,8 @@ describe('Database', () => {
       for (const table of examHistory) expect(byTable[table], table).toEqual(['SELECT', 'INSERT']);
       // An overall result is recorded and changed only by a correction; it is never deleted.
       expect(byTable['exam_overall_results']).toEqual(['SELECT', 'INSERT', 'UPDATE']);
-      // Notification template versions and delivery attempts are insert-only; events, notifications and deliveries are never deleted.
-      const notificationHistory = ['notification_template_versions', 'notification_delivery_attempts', 'notification_contact_preference_changes'];
+      // Notification delivery attempts and contact preference changes are insert-only; events, notifications and deliveries are never deleted.
+      const notificationHistory = ['notification_delivery_attempts', 'notification_contact_preference_changes'];
       for (const table of notificationHistory) expect(byTable[table], table).toEqual(['SELECT', 'INSERT']);
       const notificationKept = ['notification_events', 'notifications', 'notification_deliveries', 'notification_contact_preferences'];
       for (const table of notificationKept) expect(byTable[table], table).toEqual(['SELECT', 'INSERT', 'UPDATE']);
@@ -224,8 +231,10 @@ describe('Database', () => {
       expect(byTable['import_events']).toEqual(['SELECT', 'INSERT']);
       // A transfer offer is resolved, never removed.
       expect(byTable['primary_admin_transfers']).toEqual(['SELECT', 'INSERT', 'UPDATE']);
+      // A procurement decision is made once.
+      expect(byTable['procurement_decisions']).toEqual(['SELECT', 'INSERT']);
       const dataKept = ['import_jobs', 'import_rows', 'export_jobs', 'import_events'];
-      const special = [...dataKept, '_prisma_migrations', 'audit_events', 'login_failures', ...financial, ...attendanceHistory, ...examHistory, 'exam_overall_results', ...notificationHistory, ...notificationKept, 'primary_admin_transfers'];
+      const special = [...dataKept, '_prisma_migrations', 'audit_events', 'login_failures', ...financial, ...attendanceHistory, ...examHistory, 'exam_overall_results', ...notificationHistory, ...notificationKept, 'primary_admin_transfers', 'procurement_decisions'];
       for (const table of Object.keys(byTable).filter((t) => !special.includes(t))) {
         expect(byTable[table], table).toEqual(['SELECT', 'INSERT', 'UPDATE', 'DELETE']);
       }

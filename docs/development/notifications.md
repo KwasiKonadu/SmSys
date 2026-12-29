@@ -18,36 +18,39 @@ Push needs a VAPID key pair and `NOTIFICATION_ENCRYPTION_KEY`; changing that key
 
 ## Announcing a new event
 
-1. Add it to `notifications/catalogue.ts` (audiences, variables, default text).
+Messages are fixed: who receives each, and the wording, are in `notifications/catalogue.ts`. Nothing is set per school.
+Today: enrolment (the student's email, else the primary guardian), a fee payment (primary guardian), finalized results
+(primary guardian and student; one message per student when all their results are final) and a suspension (primary
+guardian and student), plus the account and school notices.
+
+1. Add it to `notifications/catalogue.ts` (audiences, variables, text). A new kind of recipient is added in
+   `EligibilityService.recipients`.
 2. In the module that owns the fact, call `announce(tx, [...])` inside the transaction that makes the change, with a
    dedupe key that names the fact.
 
 ## API
 
-Own (any signed-in user), under `/me/notifications`: list, `unread-count`, `:id/read`, `read-all`, `preferences`,
+Own (any signed-in user), under `/me/notifications`: list, `unread-count`, `:id/read`, `read-all`,
 `push-subscriptions`.
 
 School, under `/schools/:schoolId/notifications`:
 
 | Permission | Routes |
 | --- | --- |
-| `school.notifications.read` | `catalogue`, `targets`, `templates` |
-| `school.notifications.rules.manage` | `PUT rules/:eventType` |
-| `school.notifications.config.manage` | `groups` |
-| `school.notifications.templates.manage` | `PUT templates/:eventType/:channel`, `…/preview` |
 | `school.notifications.history.read` | `activity`, `stats`, `deliveries/:id` |
 | `school.notifications.retry` | `deliveries/:id/retry`, `…/cancel` |
-| `school.notifications.preferences.manage` | `contacts`, `contacts/:kind/:id`, `…/history` |
 
 Without sign-in: `GET /unsubscribe/:token`, `POST /unsubscribe`, `POST /unsubscribe/one-click?token=`, and
 `POST /webhooks/sms` (shared secret). The last two skip the Origin check, as no browser calls them.
 
-Screens: `/notifications` and `/notifications/preferences` for each person; `/schools/:id/notifications` (dashboard),
-`rules`, `templates`, `history` and `history/:deliveryId` for the school.
+Screens: `/notifications` and `/notifications/preferences` (devices) for each person; `/schools/:id/notifications`
+(the fixed messages and delivery counts), `history` and `history/:deliveryId` for the school.
+Suspensions are made on the student's page (`/students/:id/suspensions`, `school.students.manage`).
 
 ## Troubleshooting
 
-- Nothing is sent: the rule is off, the worker is off, or the channel is "not set up" on the dashboard.
+- Nothing is sent: the worker is off, the channel is "not set up" on the overview, or the guardian has no address.
+  A student with no primary guardian (and no email of their own) has nobody to tell.
 - "event(s) could not be processed": `notification_events` rows with status `FAILED`; `last_error` names the error
   class. After fixing the cause, an operator sets them back to `PENDING` with `attempts = 0`.
 
@@ -67,8 +70,7 @@ Delivery is off in every environment until these are set, and none has been test
 | SMS | `SMS_PROVIDER_URL`, `SMS_PROVIDER_TOKEN`, `SMS_FROM`, `SMS_INBOUND_SECRET` set in the gateway | delivery, STOP, START |
 | Push | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `NOTIFICATION_ENCRYPTION_KEY` | subscribe, receive, expired subscription |
 
-For each, also check a suspended school sends nothing, a removed member receives nothing, and preferences hold. The
+For each, also check a suspended school sends nothing, a guardian who opted out receives nothing. The
 gateway must accept the request shape in `notifications/providers.ts`; most providers need a small adapter.
-Account email (verification, reset, notices) uses the same email provider, is sent immediately, and is not queued,
-retried or subject to notification preferences.
+Account email (verification, reset, notices) uses the same email provider, is sent immediately, and is not queued or retried.
 

@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { AuthorizationService } from '../access/authorization.service.js';
 import { AttendancePermissions as P } from '../access/permissions/index.js';
@@ -8,7 +7,6 @@ import type { AuditEventType } from '../generated/prisma/enums.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { nameKeyOf } from '../registrations/registration-catalogue.js';
 import { SchoolConfigService } from '../school-config/config-support.js';
-import { announce } from '../notifications/announce.js';
 import { schoolDate } from '../school-config/business-date.js';
 
 export const ATTENDANCE_EVENT_TYPES = [
@@ -25,12 +23,6 @@ export const DEFAULT_STATUSES = [
   { name: 'Late', countsAs: 'PRESENT' },
   { name: 'Excused', countsAs: 'EXCLUDED' },
 ] as const;
-
-/** What happened in a register, announced in the same transaction as the change. */
-export type AttendanceEvent =
-  | { type: 'attendance.absent'; schoolId: string; registerId: string; studentId: string; enrollmentId: string; date: string; status: string; unitId: string }
-  | { type: 'attendance.submitted'; schoolId: string; registerId: string; unitId: string; date: string; submittedByUserId: string }
-  | { type: 'attendance.corrected'; schoolId: string; registerId: string; studentId: string; enrollmentId: string; previous: string | null; next: string; correctedByUserId: string; unitId: string; date: string };
 
 export interface Scope {
   /** Every class of the school. */
@@ -105,18 +97,4 @@ export class AttendanceSupport {
       });
     }
   }
-}
-
-/** Stores the events for notification, with the change that caused them. */
-export async function announceAttendance(tx: Prisma.TransactionClient, className: string, events: AttendanceEvent[]) {
-  await announce(tx, events.map((e) => {
-    const vars = { class_name: className, date: e.date };
-    const refs = { registerId: e.registerId };
-    if (e.type === 'attendance.submitted') return { schoolId: e.schoolId, type: 'attendance.register_submitted' as const, dedupeKey: `attendance.submitted:${e.registerId}:${randomUUID()}`, actorUserId: e.submittedByUserId, unitId: e.unitId, vars, refs };
-    const shared = { schoolId: e.schoolId, studentId: e.studentId, unitId: e.unitId, vars, refs };
-    // Marking the same student absent on the same register twice is one absence.
-    return e.type === 'attendance.absent'
-      ? { ...shared, type: e.type, dedupeKey: `attendance.absent:${e.registerId}:${e.studentId}` }
-      : { ...shared, type: e.type, dedupeKey: `attendance.corrected:${e.registerId}:${e.studentId}:${randomUUID()}`, actorUserId: e.correctedByUserId };
-  }));
 }

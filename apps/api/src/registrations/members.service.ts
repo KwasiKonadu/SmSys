@@ -1,3 +1,4 @@
+import { holdAccessGrant } from '../access/access-grant-lock.js';
 import { randomBytes } from 'node:crypto';
 import { ConflictException, Injectable } from '@nestjs/common';
 import type { SchoolContext } from '../access/school-context.js';
@@ -98,6 +99,7 @@ export class MembersService {
     const member = await this.changeable(school, actorUserId, membershipId);
     if (member.status === status) return;
     await this.prisma.$transaction(async (tx) => {
+      await holdAccessGrant(tx, school.schoolId);
       await tx.schoolMembership.update({ where: { id: membershipId }, data: { status } });
       await this.audit.record(
         { type: 'SCHOOL_MEMBERSHIP_CHANGED', userId: member.userId, actorUserId, schoolId: school.schoolId, metadata: { action: 'status_changed', membershipId, from: member.status, to: status } },

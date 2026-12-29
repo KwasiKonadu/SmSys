@@ -36,16 +36,17 @@ const MODULES: Record<string, string[]> = {
   school: ['schools', 'school_profiles', 'school_roles', 'school_role_permissions', 'school_memberships', 'school_role_assignments', 'school_invitations', 'primary_admin_transfers', 'users'],
   academic: ['academic_years', 'academic_periods', 'structure_kinds', 'structure_units', 'structure_unit_links', 'subject_categories', 'subjects', 'subject_offerings'],
   staff: ['staff_designations', 'staff', 'staff_departments', 'staff_department_members', 'staff_documents', 'teaching_assignments'],
-  students: ['people', 'students', 'student_guardians', 'student_documents', 'enrollments', 'enrollment_electives', 'progression_batches', 'enrollment_transitions'],
+  students: ['people', 'students', 'student_guardians', 'student_suspensions', 'student_documents', 'enrollments', 'enrollment_electives', 'progression_batches', 'enrollment_transitions'],
   fees: ['fee_configurations', 'fee_configuration_units', 'fee_payment_methods', 'fee_assignments', 'fee_assignment_corrections', 'fee_payments', 'fee_payment_reversals', 'fee_receipts', 'fee_receipt_counters'],
   attendance: ['attendance_settings', 'attendance_statuses', 'attendance_sessions', 'attendance_closures', 'attendance_registers', 'attendance_entries', 'attendance_corrections', 'attendance_reopenings'],
   exams: ['assessment_categories', 'grading_systems', 'grading_versions', 'grade_bands', 'exam_types', 'exam_type_components', 'examinations', 'examination_units', 'examination_subjects', 'exam_components', 'exam_component_subjects', 'exam_scores', 'exam_results', 'exam_overall_results', 'exam_result_corrections'],
-  communication: ['notification_rules', 'notification_recipient_groups', 'notification_group_members', 'notification_templates', 'notification_template_versions', 'notification_contact_preferences', 'notification_contact_preference_changes', 'notification_preferences', 'notification_events', 'notifications', 'notification_deliveries', 'notification_delivery_attempts'],
+  communication: ['notification_contact_preferences', 'notification_contact_preference_changes', 'notification_events', 'notifications', 'notification_deliveries', 'notification_delivery_attempts'],
+  procurement: ['procurement_categories', 'procurement_items', 'procurement_request_counters', 'procurement_workflow_versions', 'procurement_workflow_levels', 'procurement_requests', 'procurement_request_lines', 'procurement_decisions'],
   data: ['import_jobs', 'import_rows', 'import_events', 'import_mapping_templates', 'export_jobs'],
   audit: ['audit_events'],
 };
 /** Columns that point into private storage, are credentials, or are of no use outside this installation. */
-const HIDDEN = ['storage_key', 'photo_storage_key', 'logo_storage_key', 'token_hash', 'claim_token', 'lease_expires_at'];
+const HIDDEN = ['storage_key', 'photo_storage_key', 'logo_storage_key', 'image_storage_key', 'token_hash', 'claim_token', 'lease_expires_at'];
 /**
  * Columns left out of particular tables: what the platform wrote about the school, and source-file contents of
  * imports, which are removed after their retention period and must not live on in an export.
@@ -80,6 +81,8 @@ export const SCHOOL_AUDIT: Record<AuditEventType, boolean> = {
   NOTIFICATION_PREFERENCE_CHANGED: true, NOTIFICATION_DELIVERY_RETRIED: true, PUSH_SUBSCRIPTION_CHANGED: true,
   IMPORT_UPLOADED: true, IMPORT_MAPPING_CHANGED: true, IMPORT_VALIDATED: true, IMPORT_APPROVED: true, IMPORT_PROCESSED: true,
   IMPORT_CANCELLED: true, IMPORT_FILE_DOWNLOADED: true, IMPORT_TEMPLATE_CHANGED: true,
+  PROCUREMENT_CATALOGUE_CHANGED: true, PROCUREMENT_WORKFLOW_CHANGED: true, PROCUREMENT_REQUEST_CHANGED: true,
+  PROCUREMENT_REQUEST_SUBMITTED: true, PROCUREMENT_REQUEST_DECIDED: true,
   EXPORT_REQUESTED: true, EXPORT_GENERATED: true, EXPORT_DOWNLOADED: true, REPORT_VIEWED: true,
 };
 const NOT_INCLUDED = [
@@ -95,6 +98,7 @@ const DOCUMENT_SOURCES = [
   { table: 'staff_documents', kind: 'document', key: 'storage_key', sha: 'sha256', type: 'content_type', where: 'removed_at IS NULL' },
   { table: 'students', kind: 'photo', key: 'photo_storage_key', sha: 'photo_sha256', type: 'photo_content_type', where: 'photo_storage_key IS NOT NULL' },
   { table: 'staff', kind: 'photo', key: 'photo_storage_key', sha: 'photo_sha256', type: 'photo_content_type', where: 'photo_storage_key IS NOT NULL' },
+  { table: 'procurement_items', kind: 'photo', key: 'image_storage_key', sha: 'image_sha256', type: 'image_content_type', where: 'image_storage_key IS NOT NULL' },
   { table: 'school_profiles', kind: 'logo', key: 'logo_storage_key', sha: 'logo_sha256', type: 'logo_content_type', where: 'logo_storage_key IS NOT NULL' },
 ];
 

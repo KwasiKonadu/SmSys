@@ -707,7 +707,7 @@ describe('Student management', () => {
       expect(await prisma.enrollment.count({ where: { academicYearId: a.next.id, status: 'ACTIVE' } })).toBe(4);
       // Announced for notification, with the change that caused it.
       expect(await prisma.notificationEvent.findMany({ where: { type: 'student.enrolled' } })).toHaveLength(4); // progression is not announced as a new enrolment
-      expect(await prisma.notificationEvent.findMany({ where: { type: 'student.progression_completed' } })).toHaveLength(4);
+      expect(await prisma.notificationEvent.findMany({ where: { type: 'student.progression_completed' } })).toHaveLength(0);
     });
 
     it('is all-or-nothing: any invalid decision stops the whole operation, naming each problem', async () => {

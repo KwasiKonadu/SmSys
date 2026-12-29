@@ -13,6 +13,7 @@ private S3-compatible storage. Every module also uses the database client; most 
 | school-config | settings, academic years, structure, subjects, the school's date | audit |
 | students, staff | records, guardians, enrolment, progression, teaching assignments, documents | school-config |
 | fees | configuration, charges, payments, reversals, receipts | school-config |
+| procurement | catalogue, requests, approval workflow and decisions | school-config, staff |
 | attendance, exams | registers; assessments, grading, results | school-config, access |
 | notifications | events, rules, templates, deliveries, preferences | access, attendance, exams |
 | data | imports and exports | the modules above |

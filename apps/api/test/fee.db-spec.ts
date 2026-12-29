@@ -197,7 +197,7 @@ describe('Student fees', () => {
       await w.admin.client.post(`${w.base}/fees/configurations`).send({ academicYearId: x.year.id, name: 'Grade 4 fee', amount: '900', unitIds: [x.g4.id] }).expect(201);
       expect((await prisma.feeAssignment.findFirstOrThrow({ where: { enrollmentId: early.enrollmentId } })).amount.toString()).toBe('900');
       expect((await w.admin.client.post(`${w.base}/fees/enrollments/${e.enrollmentId}/assign`).send({}).expect(409)).body.code).toBe('FEE_ALREADY_ASSIGNED');
-      expect(await prisma.notificationEvent.count({ where: { type: 'fee.assigned' } })).toBe(2);
+      expect(await prisma.notificationEvent.count({ where: { type: 'fee.assigned' } })).toBe(0); // assigning a fee sends no message
       const [event] = await events(w.id, 'FEE_ASSIGNMENT_CHANGED');
       expect(meta(event)).toMatchObject({ action: 'assigned', amount: '1500.00', class: 'Grade 1' });
     });
@@ -281,8 +281,7 @@ describe('Student fees', () => {
       expect(event).toMatchObject({ actorUserId: w.admin.user.id });
       expect(meta(event)).toMatchObject({ action: 'corrected', amountBefore: '1500.00', amountAfter: '2500.50', reason: 'Student was placed in Grade 3 before billing' });
       expect(await prisma.feeAssignment.count({ where: { enrollmentId: s.enrollmentId } })).toBe(2);
-      // Announced for notification, with the change that caused it.
-      expect(await prisma.notificationEvent.findMany({ where: { type: 'fee.assigned' } })).toHaveLength(2); // the original and its replacement
+      expect(await prisma.notificationEvent.findMany({ where: { type: 'fee.assigned' } })).toHaveLength(0);
     });
 
     it('withdraws a fee given in error, needs payments reversed first, and allows a fee to be given again', async () => {
@@ -327,7 +326,6 @@ describe('Student fees', () => {
       const announced = await prisma.notificationEvent.findMany({ where: { type: 'fee.payment_received' } });
       expect(announced).toHaveLength(5); // one per payment
       expect(announced.map((a) => (a.payload as { vars: { amount: string } }).vars.amount)).toContain('600.25');
-      expect((await prisma.notificationEvent.findMany({ where: { type: 'fee.assigned' } })).length).toBe(2);
     });
 
     it('rejects zero, negative, malformed and mismatched payments', async () => {

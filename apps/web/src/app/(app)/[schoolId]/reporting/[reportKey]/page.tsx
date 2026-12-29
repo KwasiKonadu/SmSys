@@ -8,6 +8,7 @@ import { AutoRefresh } from "@/components/data/auto-refresh";
 import { ReportExport } from "@/components/reporting/report-export";
 import { type FilterInfo, type ReportFile, type ReportInfo, type ReportResult, type Value, words } from "@/components/reporting/types";
 import { Stat, Stats } from "@/components/reporting/widgets";
+import { DateInput } from "@/components/ui/date-input";
 import { Alert, Section } from "@/components/ui/section";
 import { serverGet } from "@/lib/server-api";
 import { Moment } from "@/components/moment";
@@ -37,6 +38,8 @@ async function Content({ params, searchParams }: { params: Promise<{ schoolId: s
   if (described.status === "forbidden") return <Alert tone="warn">You do not have access to this report.</Alert>;
   if (described.status !== "ok") notFound();
   const report = described.data;
+  // Procurement reports have many choices side by side, so each control says what it chooses.
+  const named = report.category === "Procurement";
 
   const filters = Object.fromEntries(report.filterInfo.map((f) => [f.key, one(f.key)]).filter(([, v]) => v !== ""));
   const missing = report.filterInfo.filter((f) => f.required && !filters[f.key]);
@@ -71,11 +74,13 @@ async function Content({ params, searchParams }: { params: Promise<{ schoolId: s
               <label htmlFor={`f-${f.key}`} className="text-xs font-medium text-muted-foreground">{f.label}{f.required ? " (required)" : ""}</label>
               {f.type === "choice" ? (
                 <select id={`f-${f.key}`} name={f.key} defaultValue={one(f.key)} className={control}>
-                  <option value="">All</option>
+                  <option value="">{named ? `Any ${f.label.toLowerCase()}` : "All"}</option>
                   {f.options!.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </select>
+              ) : named && f.type === "date" ? (
+                <DateInput id={`f-${f.key}`} name={f.key} defaultValue={one(f.key)} className={control} />
               ) : (
-                <input id={`f-${f.key}`} name={f.key} type={f.type} defaultValue={one(f.key)} className={control} />
+                <input placeholder={named && f.type === "text" ? "Person, item or number…" : undefined} id={`f-${f.key}`} name={f.key} type={f.type} defaultValue={one(f.key)} className={control} />
               )}
             </div>
           ))}
@@ -123,7 +128,7 @@ async function Content({ params, searchParams }: { params: Promise<{ schoolId: s
                       <tr key={i}>
                         {data.columns.map((c) => {
                           const value = row[c.key] ?? null;
-                          const target = c.key !== linked ? null : row.studentId ? `/schools/${schoolId}/students/${row.studentId}` : row.staffId ? `/schools/${schoolId}/staff/${row.staffId}` : null;
+                          const target = c.key === "reference" && row.requestId ? `/${schoolId}/procurement/all/${row.requestId}` : c.key !== linked ? null : row.studentId ? `/schools/${schoolId}/students/${row.studentId}` : row.staffId ? `/schools/${schoolId}/staff/${row.staffId}` : null;
                           const text = c.type === "datetime" && typeof value === "string" ? <Moment value={value} /> : show(value);
                           return <td key={c.key} className={`py-2 pr-4 ${NUMERIC.includes(c.type) ? "text-right tabular-nums" : ""}`}>{target ? <Link className="link" href={target}>{text}</Link> : text}</td>;
                         })}

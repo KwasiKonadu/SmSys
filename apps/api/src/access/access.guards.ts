@@ -191,10 +191,8 @@ export class PermissionGuard extends RequirementGuard implements CanActivate {
         requirement.permission,
       );
     } else if (requirement.kind === 'school' && request.schoolContext) {
-      allowed = await this.authorization.hasSchoolPermission(
-        request.schoolContext,
-        requirement.permission,
-      );
+      const held = await this.authorization.getSchoolPermissions(request.schoolContext);
+      allowed = [requirement.permission, ...(requirement.or ?? [])].some((p) => held.has(p));
     }
 
     if (!allowed) throw new ForbiddenException();

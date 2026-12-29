@@ -1,3 +1,4 @@
+import { holdAccessGrant } from '../access/access-grant-lock.js';
 import { Injectable } from '@nestjs/common';
 import { permissionCatalog } from '../access/permission-catalog.js';
 import type { Prisma } from '../generated/prisma/client.js';
@@ -16,6 +17,7 @@ export class SchoolRolesService {
   /** A role the school can hand out, created when first used and kept to exactly its current permissions. */
   async ensureRole(tx: Prisma.TransactionClient, schoolId: string, key: AssignableRoleKey) {
     if (key === SCHOOL_ADMIN_ROLE_KEY) return this.ensureAdministratorRole(tx, schoolId);
+    await holdAccessGrant(tx, schoolId);
     const { name, permissions } = STANDARD_ROLES[key];
     const role = await tx.schoolRole.upsert({
       where: { schoolId_key: { schoolId, key } },
@@ -33,6 +35,7 @@ export class SchoolRolesService {
 
   /** Creates the role if needed and grants it every current school permission. */
   async ensureAdministratorRole(tx: Prisma.TransactionClient, schoolId: string) {
+    await holdAccessGrant(tx, schoolId);
     const role = await tx.schoolRole.upsert({
       where: { schoolId_key: { schoolId, key: SCHOOL_ADMIN_ROLE_KEY } },
       create: { schoolId, key: SCHOOL_ADMIN_ROLE_KEY, name: 'School administrator' },

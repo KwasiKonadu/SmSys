@@ -303,6 +303,11 @@ export class StaffService {
       if (teaching + documents + heads > 0) {
         throw conflict('STAFF_IN_USE', 'This person has teaching, document or department history. Archive the record instead; the history is kept.');
       }
+      const requests = await tx.procurementRequest.count({ where: { schoolId, requesterStaffId: id } });
+      const decisions = staff.userId ? await tx.procurementDecision.count({ where: { schoolId, decidedByUserId: staff.userId } }) : 0;
+      if (requests + decisions > 0) {
+        throw conflict('STAFF_IN_USE', 'This person has procurement requests or approval decisions. Archive the record instead; the history is kept.');
+      }
       photo = staff.photoStorageKey;
       await tx.staffDepartmentMember.deleteMany({ where: { staffId: id } });
       await tx.staff.delete({ where: { id } });

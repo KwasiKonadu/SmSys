@@ -11,11 +11,12 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { invalid } from '../school-config/config-support.js';
 import { localDate, schoolTimeZone } from '../school-config/business-date.js';
 import { SchoolLifecycleService } from '../schools/school-lifecycle.service.js';
-import { ENUM_OPTIONS, FILTER_LABELS, type FilterInfo, type ReportFilters, words } from './filters.js';
+import { ENUM_OPTIONS, FILTER_LABELS, OPTION_WORDS, type FilterInfo, type ReportFilters, words } from './filters.js';
 import { ATTENDANCE_REPORTS } from './reports/attendance.js';
 import { EXAM_REPORTS } from './reports/exams.js';
 import { FEE_REPORTS } from './reports/fees.js';
 import { OPERATION_REPORTS } from './reports/operations.js';
+import { PROCUREMENT_REPORTS } from './reports/procurement.js';
 import { STAFF_REPORTS } from './reports/staff.js';
 import { STUDENT_REPORTS } from './reports/students.js';
 import { sql } from './sql.js';
@@ -74,7 +75,7 @@ export class ReportingService implements OnModuleInit {
   ) {}
 
   onModuleInit() {
-    this.register([...STUDENT_REPORTS, ...STAFF_REPORTS, ...FEE_REPORTS, ...ATTENDANCE_REPORTS, ...EXAM_REPORTS, this.missingScores(), this.setupStatus(), ...OPERATION_REPORTS]);
+    this.register([...STUDENT_REPORTS, ...STAFF_REPORTS, ...FEE_REPORTS, ...ATTENDANCE_REPORTS, ...EXAM_REPORTS, this.missingScores(), this.setupStatus(), ...PROCUREMENT_REPORTS, ...OPERATION_REPORTS]);
   }
 
   register(definitions: ReportDefinition[]) {
@@ -95,7 +96,8 @@ export class ReportingService implements OnModuleInit {
   /** The permissions a person lacks for a report, or for exporting it. */
   missing(held: Set<string>, d: ReportDefinition, exporting = false): SchoolPermissionKey[] {
     const needed = exporting ? [...d.permissions, R.EXPORT, ...(d.exportPermissions ?? [])] : d.permissions;
-    return needed.filter((p) => !held.has(p));
+    const standIn = d.alternatives?.some((p) => held.has(p));
+    return needed.filter((p) => !held.has(p) && !(standIn && p === d.permissions[0]));
   }
 
   definition(key: string) {
@@ -128,17 +130,17 @@ export class ReportingService implements OnModuleInit {
   async describe(school: SchoolContext, key: string) {
     const { d, held } = await this.allowed(school, key);
     const filters: FilterInfo[] = [];
-    for (const f of d.filters) filters.push(await this.filterInfo(school.schoolId, f, d.required?.includes(f) ?? false));
+    for (const f of d.filters) filters.push(await this.filterInfo(school.schoolId, f, d.required?.includes(f) ?? false, d.labels));
     return { ...this.info(held, d), filterInfo: filters };
   }
 
-  private async filterInfo(schoolId: string, key: keyof ReportFilters, required: boolean): Promise<FilterInfo> {
-    const base = { key, label: FILTER_LABELS[key], required };
+  async filterInfo(schoolId: string, key: keyof ReportFilters, required: boolean, labels?: ReportDefinition['labels']): Promise<FilterInfo> {
+    const base = { key, label: labels?.[key] ?? FILTER_LABELS[key], required };
     const choice = (rows: { id: string; name: string }[]) => ({ ...base, type: 'choice' as const, options: rows.map((r) => ({ value: r.id, label: r.name })) });
     const where = { schoolId };
     const byName = { select: { id: true, name: true }, orderBy: { name: 'asc' as const } };
     const fixed = ENUM_OPTIONS[key];
-    if (fixed) return { ...base, type: 'choice', options: fixed.map((v) => ({ value: v, label: words(v) })) };
+    if (fixed) return { ...base, type: 'choice', options: fixed.map((v) => ({ value: v, label: OPTION_WORDS[key]?.[v] ?? words(v) })) };
     switch (key) {
       case 'academicYearId':
         return choice(await this.prisma.academicYear.findMany({ where, select: { id: true, name: true }, orderBy: { startDate: 'desc' } }));
@@ -160,6 +162,14 @@ export class ReportingService implements OnModuleInit {
         return choice(await this.prisma.feePaymentMethod.findMany({ where, ...byName }));
       case 'attendanceStatus':
         return { ...base, type: 'choice', options: (await this.prisma.attendanceStatus.findMany({ where, ...byName })).map((s) => ({ value: s.name, label: s.name })) };
+      case 'procurementCategoryId':
+        return choice(await this.prisma.procurementCategory.findMany({ where, ...byName }));
+      case 'requesterId':
+        return choice((await this.prisma.staff.findMany({ where: { ...where, procurementRequests: { some: {} } }, select: { id: true, firstName: true, lastName: true }, orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }] })).map((s) => ({ id: s.id, name: `${s.firstName} ${s.lastName}` })));
+      case 'approvalLevel': {
+        const levels = await this.prisma.procurementWorkflowLevel.findMany({ where, distinct: ['position'], select: { position: true }, orderBy: { position: 'asc' } });
+        return { ...base, type: 'choice', options: levels.map((l) => ({ value: String(l.position), label: `Level ${l.position}` })) };
+      }
       case 'from':
       case 'to':
       case 'date':
@@ -193,6 +203,8 @@ export class ReportingService implements OnModuleInit {
       examinationId: (id) => this.prisma.examination.findFirst(where(id)),
       sessionId: (id) => this.prisma.attendanceSession.findFirst(where(id)),
       methodId: (id) => this.prisma.feePaymentMethod.findFirst(where(id)),
+      procurementCategoryId: (id) => this.prisma.procurementCategory.findFirst(where(id)),
+      requesterId: (id) => this.prisma.staff.findFirst(where(id)),
     };
     for (const [key, find] of Object.entries(exists)) {
       const value = f[key as keyof ReportFilters] as string | undefined;
@@ -260,7 +272,7 @@ export class ReportingService implements OnModuleInit {
     }
     const query = await d.query!(ctx, f);
     // The column name is one of the definition's own, checked above.
-    const by = Prisma.raw(`"${sort.column}" ${sort.direction === 'asc' ? 'ASC' : 'DESC'} NULLS LAST`);
+    const by = Prisma.raw(`"${d.sortBy?.[sort.column] ?? sort.column}" ${sort.direction === 'asc' ? 'ASC' : 'DESC'} NULLS LAST`);
     const rows = await ctx.db.$queryRaw<Row[]>`SELECT * FROM (${query}) report ORDER BY ${by}, _id LIMIT ${limit} OFFSET ${offset}`;
     const [{ n }] = await ctx.db.$queryRaw<{ n: number }[]>`SELECT COUNT(*)::int AS n FROM (${query}) report`;
     return { rows, total: n };
@@ -271,6 +283,7 @@ export class ReportingService implements OnModuleInit {
       ...Object.fromEntries(d.columns.map((c) => [c.key, format(c, row[c.key])])),
       ...(row._studentId ? { studentId: row._studentId as string } : {}),
       ...(row._staffId ? { staffId: row._staffId as string } : {}),
+      ...(row._requestId ? { requestId: row._requestId as string } : {}),
     };
   }
 
@@ -302,7 +315,8 @@ export class ReportingService implements OnModuleInit {
     const { ctx } = await this.context(db, school, held);
     const { rows } = await this.fetch(ctx, d, filters, this.order(d, selection), max + 1, 0);
     const columns = this.columnsOf(d, selection.columns);
-    return [columns.map((c) => c.label), ...rows.map((r) => columns.map((c) => format(c, r[c.key])))];
+    const named = d.namesSchool ? [(await db.school.findUniqueOrThrow({ where: { id: school.schoolId }, select: { name: true } })).name] : [];
+    return [[...named.map(() => 'School'), ...columns.map((c) => c.label)], ...rows.map((r) => [...named, ...columns.map((c) => format(c, r[c.key]))])];
   }
 
   /**

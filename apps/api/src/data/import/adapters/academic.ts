@@ -189,7 +189,7 @@ export class AcademicAdapters {
           const id = await this.registers.insert(c.tx, c.school, scope, { academicYearId: enrolment.academicYearId, unitId, date, sessionId }, { historical: true });
           target = await c.tx.attendanceRegister.findUniqueOrThrow({ where: { id } });
         }
-        await this.registers.apply(c.tx, schoolId, c.school.userId, target, [{ enrollmentId: enrolment.id, statusId: status.id, remark }], []);
+        await this.registers.apply(c.tx, schoolId, c.school.userId, target, [{ enrollmentId: enrolment.id, statusId: status.id, remark }]);
         return (await c.tx.attendanceEntry.findFirstOrThrow({ where: { registerId: target.id, enrollmentId: enrolment.id } })).id;
       },
     };
@@ -203,7 +203,7 @@ export class AcademicAdapters {
       select: { id: true },
     });
     const scope = { all: true, userId: c.school.userId, permissions: new Set<string>() };
-    for (const register of registers) await this.registers.submitIn(c.tx, c.school, scope, register.id, false, { historical: true });
+    for (const register of registers) await this.registers.submitIn(c.tx, c.school, scope, register.id, false);
     return `${registers.length} complete register(s) submitted`;
   }
 

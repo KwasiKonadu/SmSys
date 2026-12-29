@@ -225,6 +225,8 @@ try {
       E2E_BASE_URL: webUrl,
       E2E_ADMIN_EMAIL: adminEmail,
       E2E_ADMIN_PASSWORD: adminPassword,
+      // For what no screen can set up yet, such as an approval workflow. Always the throwaway database.
+      E2E_DATABASE_URL: urlFor(appLogin),
     },
   });
   exitCode = playwright.status ?? 1;

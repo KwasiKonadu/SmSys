@@ -219,7 +219,7 @@ test.describe('reversal and correction', () => {
     const form = page.getByRole('group', { name: 'Confirm reversal' });
     await expect(form).toContainText('cannot be undone');
     await form.getByRole('button', { name: 'Confirm reversal' }).click();
-    await expect(page.getByText(/Reason|reason/).first()).toBeVisible();
+    await expect(page.getByText(/Reason|reason/).filter({ visible: true }).first()).toBeVisible();
     await expect(fee).toContainText('Paid in full'); // nothing happened yet
     await field(page, 'Reason for reversal').fill('Cheque bounced at the bank');
     await Promise.all([paid(page, 'POST', '/reverse'), form.getByRole('button', { name: 'Confirm reversal' }).click()]);

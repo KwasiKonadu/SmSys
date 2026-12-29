@@ -9,6 +9,7 @@ import { GuardiansPanel } from "@/components/students/guardians-panel";
 import { StudentDocumentsPanel } from "@/components/students/student-documents-panel";
 import { EditStudent } from "@/components/students/edit-student";
 import { StudentStatusPanel } from "@/components/students/student-panels";
+import { SuspensionPanel } from "@/components/students/suspension-panel";
 import { Stat, Stats } from "@/components/reporting/widgets";
 import { Badge } from "@/components/ui/badge";
 import { DetailRow } from "@/components/ui/detail-row";
@@ -21,7 +22,7 @@ import type { FeeAssignmentDetail, FeeConfiguration, PaymentMethod, StudentFees 
 import type { ConfigurationEvent, EnrollmentHistory, Structure, StudentDocument, StudentGuardian, StudentProfile } from "@/lib/types";
 import { Moment } from "@/components/moment";
 import { StudentSubjectsPanel } from "@/components/students/student-subjects";
-import type { ExamHistoryItem, StudentSubjects } from "@/lib/types";
+import type { ExamHistoryItem, StudentSubjects, Suspension } from "@/lib/types";
 
 export const metadata = { title: "Student · School Management" };
 
@@ -39,7 +40,7 @@ async function Content({ params }: { params: Promise<{ schoolId: string; student
   const { schoolId, studentId } = await params;
   const base = `/schools/${schoolId}`;
   const can = await schoolPermissions(schoolId);
-  const [profile, guardians, endedGuardians, documents, enrollments, structure, history, fees, methods, configs, subjects, results] = await Promise.all([
+  const [profile, guardians, endedGuardians, documents, enrollments, structure, history, fees, methods, configs, subjects, results, suspensions] = await Promise.all([
     serverGet<StudentProfile>(`${base}/students/${studentId}`),
     can.has("school.students.guardians.read") ? serverGet<StudentGuardian[]>(`${base}/students/${studentId}/guardians`) : null,
     can.has("school.students.guardians.read") ? serverGet<StudentGuardian[]>(`${base}/students/${studentId}/guardians?includeEnded=true`) : null,
@@ -52,6 +53,7 @@ async function Content({ params }: { params: Promise<{ schoolId: string; student
     can.has("school.fees.assignments.manage") && can.has("school.fees.configurations.read") ? serverGet<{ items: FeeConfiguration[] }>(`${base}/fees/configurations`) : null,
     can.has("school.enrollments.read") ? serverGet<StudentSubjects>(`${base}/students/${studentId}/subjects`) : null,
     can.has("school.exams.history.read") ? serverGet<{ items: ExamHistoryItem[] }>(`${base}/exams/students/${studentId}`) : null,
+    serverGet<{ items: Suspension[] }>(`${base}/students/${studentId}/suspensions`),
   ]);
   // Payment lines need their own permission; without it the panel shows the fee and balance only.
   const detailIds = fees?.status === "ok" && can.has("school.fees.payments.read") ? fees.data.enrollments.flatMap((e) => (e.fee ? [e.fee.id] : [])) : [];
@@ -63,6 +65,7 @@ async function Content({ params }: { params: Promise<{ schoolId: string; student
   const student = profile.data;
   const manage = can.has("school.students.manage") && student.status !== "ARCHIVED";
 
+  const suspendedNow = suspensions.status === "ok" && suspensions.data.items.some((s) => s.state === "CURRENT");
   const icon = "h-4 w-4";
   const initials = student.name.split(/\s+/).map((part) => part[0]).slice(0, 2).join("").toUpperCase();
   const classes = student.currentEnrollments.map((e) => `${e.unit.name} (${e.academicYear.name})`).join(", ");
@@ -92,6 +95,7 @@ async function Content({ params }: { params: Promise<{ schoolId: string; student
             <h1 className="page-title">{student.name}</h1>
             <Badge tone={studentTone(student.status)}>{STUDENT_STATUS[student.status]}</Badge>
             {student.admissionNumber && <Badge>No. {student.admissionNumber}</Badge>}
+            {suspendedNow && <Badge tone="bad">Suspended</Badge>}
           </div>
           <ul className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
             {contacts.map(({ icon: Icon, text }) => (
@@ -143,6 +147,7 @@ async function Content({ params }: { params: Promise<{ schoolId: string; student
             </dl>
           </Section>
           {/* Kept by an archived record too, which is restored from here. */}
+          {suspensions.status === "ok" && <SuspensionPanel schoolId={schoolId} studentId={studentId} items={suspensions.data.items} canManage={manage} />}
           {can.has("school.students.manage") && <StudentStatusPanel schoolId={schoolId} student={student} />}
         </div>
 

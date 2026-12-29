@@ -3,7 +3,7 @@
 import {
   ArrowRightLeft, BadgeCheck, BarChart3, Bell, BookOpen, Briefcase, Building2, CalendarCheck, CalendarDays,
   ClipboardList, FileBarChart, FileCheck, FileSpreadsheet, GraduationCap, History, Home, LayoutDashboard,
-  ListChecks, type LucideIcon, MessageSquare, Network, Settings, SlidersHorizontal, ShieldCheck, UserCog, Users, Wallet,
+  ListChecks, type LucideIcon, MessageSquare, Network, Package, Settings, SlidersHorizontal, ShieldCheck, UserCog, Users, Wallet,
 } from "lucide-react";
 import Link from "next/link";
 
@@ -13,7 +13,7 @@ const ICONS = {
   structure: Network, subjects: BookOpen, students: GraduationCap, progression: ArrowRightLeft,
   studentReports: FileBarChart, fees: Wallet, attendance: CalendarCheck, exams: ClipboardList, staff: Users,
   departments: Briefcase, teaching: BadgeCheck, staffReports: FileBarChart, messaging: MessageSquare,
-  management: SlidersHorizontal, data: FileSpreadsheet, members: Users, history: History,
+  management: SlidersHorizontal, procurement: Package, data: FileSpreadsheet, members: Users, history: History,
 } satisfies Record<string, LucideIcon>;
 
 export type NavIcon = keyof typeof ICONS;

@@ -1,15 +1,12 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { SchoolContext } from '../access/school-context.js';
 import { AuditService } from '../audit/audit.service.js';
 import { type Env, parseOrigins } from '../config/env.validation.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { ContactSubject, PreferenceSource, RecipientType } from '../generated/prisma/enums.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { conflict, notFound } from '../school-config/config-support.js';
-import { nameOf } from '../students/student-support.js';
-import { CATEGORIES } from './catalogue.js';
+import { notFound } from '../school-config/config-support.js';
 import { maskDestination, normalizePhone } from './render.js';
 
 type Client = Prisma.TransactionClient;
@@ -24,7 +21,7 @@ export const addressKey = (address: string) => hash(address.trim().toLowerCase()
 
 /**
  * Email and SMS preferences of contacts, with or without accounts. A contact is opted out if their person or staff
- * record, or the address itself, says so: a school rule or template never changes that.
+ * record, or the address itself, says so: nothing else decides it.
  */
 @Injectable()
 export class ContactsService {
@@ -114,20 +111,11 @@ export class ContactsService {
     const link = await this.link(token);
     const { schoolId, recipientType, recipientRef } = link;
     await this.prisma.$transaction(async (tx) => {
-      if (recipientType === 'USER') {
-        // An account's choice lives in its own preferences, where its owner can see and change it.
-        const off = await tx.notificationPreference.count({ where: { userId: recipientRef, schoolId, channel: 'EMAIL', enabled: false, category: { in: [...CATEGORIES, '*'] } } });
-        if (off === CATEGORIES.length + 1) return; // A link followed again records nothing again.
-        for (const category of [...CATEGORIES, '*']) {
-          const key = { userId_schoolId_category_channel: { userId: recipientRef, schoolId, category, channel: 'EMAIL' as const } };
-          await tx.notificationPreference.upsert({ where: key, create: { userId: recipientRef, schoolId, category, channel: 'EMAIL', enabled: false }, update: { enabled: false } });
-        }
-      } else {
-        const base = { schoolId, channel: 'EMAIL' as const, allowed: false, source: 'UNSUBSCRIBE_LINK' as const };
-        const person = await this.write(tx, { ...base, subjectType: recipientType === 'STAFF' ? 'STAFF' : 'PERSON', subjectKey: recipientRef });
-        const address = await this.write(tx, { ...base, subjectType: 'ADDRESS', subjectKey: link.addressHash });
-        if (!person && !address) return;
-      }
+      const base = { schoolId, channel: 'EMAIL' as const, allowed: false, source: 'UNSUBSCRIBE_LINK' as const };
+      // An account's address is blocked by the address alone.
+      const person = recipientType === 'USER' ? false : await this.write(tx, { ...base, subjectType: recipientType === 'STAFF' ? 'STAFF' : 'PERSON', subjectKey: recipientRef });
+      const address = await this.write(tx, { ...base, subjectType: 'ADDRESS', subjectKey: link.addressHash });
+      if (!person && !address) return;
       await this.audit.record({ type: 'NOTIFICATION_PREFERENCE_CHANGED', schoolId, ...(recipientType === 'USER' && { userId: recipientRef }), metadata: { source: 'unsubscribe_link', channel: 'EMAIL', recipientType, recipientId: recipientRef } }, tx);
     });
     return { unsubscribed: true };
@@ -152,102 +140,6 @@ export class ContactsService {
       if ((error as { code?: string }).code !== 'P2002') throw error; // The same reply, delivered twice at once.
     }
     return { handled: true };
-  }
-
-  // --- Administration ---
-
-  private async state(client: Client, schoolId: string, subjectType: 'PERSON' | 'STAFF', id: string) {
-    const to: Addressee = { schoolId, recipientType: subjectType === 'STAFF' ? 'STAFF' : 'GUARDIAN', recipientRefId: id };
-    const channels = {} as Record<ExternalChannel, { address: string | null; allowed: boolean; source: PreferenceSource | null; updatedAt: string | null }>;
-    for (const channel of ['EMAIL', 'SMS'] as const) {
-      const address = await this.address(channel, to, client);
-      const blocks = await this.blocks(client, schoolId, channel, [{ subjectType, subjectKey: id }], address);
-      // A choice made by the contact outranks one recorded for them.
-      const block = blocks.find((b) => b.source !== 'ADMINISTRATOR') ?? blocks[0];
-      channels[channel] = { address: address && maskDestination(address), allowed: !block, source: block?.source ?? null, updatedAt: block?.updatedAt.toISOString() ?? null };
-    }
-    return channels;
-  }
-
-  async list(schoolId: string, q: { kind: 'PERSON' | 'STAFF'; search?: string; page: number; pageSize: number }, seesStudents: boolean) {
-    const contains = q.search ? { contains: q.search, mode: 'insensitive' as const } : undefined;
-    const names = contains ? [{ firstName: contains }, { lastName: contains }] : undefined;
-    const skip = (q.page - 1) * q.pageSize;
-    const orderBy = [{ lastName: 'asc' as const }, { firstName: 'asc' as const }, { id: 'asc' as const }];
-    let rows: { id: string; name: string; roles: string[] }[];
-    let total: number;
-    if (q.kind === 'STAFF') {
-      const where = { schoolId, userId: null, OR: names };
-      const staff = await this.prisma.staff.findMany({ where, orderBy, skip, take: q.pageSize });
-      total = await this.prisma.staff.count({ where });
-      rows = staff.map((s) => ({ id: s.id, name: nameOf(s), roles: ['Staff without an account'] }));
-    } else {
-      const where: Prisma.PersonWhereInput = { schoolId, AND: [{ OR: [{ student: { isNot: null } }, { guardianOf: { some: { endedOn: null } } }] }, ...(names ? [{ OR: names }] : [])] };
-      const people = await this.prisma.person.findMany({ where, orderBy, skip, take: q.pageSize, include: { student: { select: { id: true } }, guardianOf: { where: { endedOn: null }, include: { student: { include: { person: true } } } } } });
-      total = await this.prisma.person.count({ where });
-      rows = people.map((p) => ({
-        id: p.id, name: nameOf(p),
-        roles: [...(p.student ? ['Student'] : []), ...(p.guardianOf.length ? [seesStudents ? `Guardian of ${p.guardianOf.map((g) => nameOf(g.student.person)).join(', ')}` : 'Guardian'] : [])],
-      }));
-    }
-    const items = [];
-    for (const row of rows) items.push({ ...row, subjectType: q.kind, channels: await this.state(this.prisma, schoolId, q.kind, row.id) });
-    return { items, total, page: q.page, pageSize: q.pageSize };
-  }
-
-  private async contact(client: Client, schoolId: string, subjectType: 'PERSON' | 'STAFF', id: string) {
-    const found = subjectType === 'STAFF'
-      ? await client.staff.count({ where: { id, schoolId } })
-      : await client.person.count({ where: { id, schoolId, OR: [{ student: { isNot: null } }, { guardianOf: { some: {} } }] } });
-    if (!found) throw notFound('Contact');
-  }
-
-  async set(school: SchoolContext, subjectType: 'PERSON' | 'STAFF', id: string, input: { channel: ExternalChannel; allowed: boolean; note?: string; confirmConsent?: boolean }) {
-    const { schoolId, userId } = school;
-    const { channel, allowed, note } = input;
-    await this.prisma.$transaction(async (tx) => {
-      await this.contact(tx, schoolId, subjectType, id);
-      const address = await this.address(channel, { schoolId, recipientType: subjectType === 'STAFF' ? 'STAFF' : 'GUARDIAN', recipientRefId: id }, tx);
-      const change = { schoolId, channel, allowed, source: 'ADMINISTRATOR' as const, actorUserId: userId, note };
-      let changed = false;
-      if (allowed) {
-        const blocks = await this.blocks(tx, schoolId, channel, [{ subjectType, subjectKey: id }], address);
-        if (blocks.some((b) => b.scopeKey === '*')) throw conflict('SMS_REPLY_OPT_OUT', 'This number replied STOP. Only a START reply from that phone can turn SMS back on.');
-        if (blocks.some((b) => b.source !== 'ADMINISTRATOR') && !(input.confirmConsent && note)) {
-          throw conflict('CONSENT_REQUIRED', 'This contact opted out themselves. Confirm that they asked to receive messages again, and note how.');
-        }
-        for (const block of blocks) changed = (await this.write(tx, { ...change, subjectType: block.subjectType, subjectKey: block.subjectKey })) || changed;
-      } else {
-        changed = await this.write(tx, { ...change, subjectType, subjectKey: id });
-      }
-      if (changed) await this.audit.record({ type: 'NOTIFICATION_PREFERENCE_CHANGED', schoolId, actorUserId: userId, metadata: { source: 'administrator', channel, allowed, subjectType, subjectId: id } }, tx);
-    });
-    return { channels: await this.state(this.prisma, schoolId, subjectType, id) };
-  }
-
-  async history(schoolId: string, subjectType: 'PERSON' | 'STAFF', id: string) {
-    await this.contact(this.prisma, schoolId, subjectType, id);
-    const to: Addressee = { schoolId, recipientType: subjectType === 'STAFF' ? 'STAFF' : 'GUARDIAN', recipientRefId: id };
-    const addresses = (await Promise.all([this.address('EMAIL', to), this.address('SMS', to)])).filter((a): a is string => !!a).map(addressKey);
-    const rows = await this.prisma.contactPreferenceChange.findMany({
-      where: { OR: [{ schoolId, subjectType, subjectKey: id }, { subjectType: 'ADDRESS', subjectKey: { in: addresses }, OR: [{ schoolId }, { schoolId: null }] }] },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    });
-    const actors = await this.prisma.user.findMany({ where: { id: { in: rows.flatMap((r) => (r.actorUserId ? [r.actorUserId] : [])) } }, select: { id: true, fullName: true } });
-    return {
-      items: rows.map((r) => ({ channel: r.channel, allowed: r.allowed, source: r.source, actor: actors.find((a) => a.id === r.actorUserId)?.fullName ?? null, note: r.note, at: r.createdAt.toISOString() })),
-    };
-  }
-
-  /** The channels on which an address of this account is opted out, whatever its own preferences say. */
-  async accountBlocks(userId: string, schoolId: string) {
-    const to: Addressee = { schoolId, recipientType: 'USER', recipientRefId: userId };
-    const blocked: ExternalChannel[] = [];
-    for (const channel of ['EMAIL', 'SMS'] as const) {
-      const address = await this.address(channel, to);
-      if (address && (await this.optedOut(to, channel, address))) blocked.push(channel);
-    }
-    return blocked;
   }
 
   purgeLinks(now = new Date()) {

@@ -476,9 +476,9 @@ describe('Examinations, grading and results', () => {
       expect(fin).toMatchObject({ actorUserId: w.approver.user.id });
       expect(meta(fin)).toMatchObject({ results: 4, subjectId: x.maths.id });
       expect((await step(w, e, x, 'finalize', x.maths, x.a, 'approver').expect(409)).body.problems[0]).toContain('nothing to move');
-      // Announced for notification, with the change that caused it.
-      expect((await prisma.notificationEvent.findMany({ where: { type: 'exam.results_approved' } })).length).toBe(2);
-      expect((await prisma.notificationEvent.findMany({ where: { type: 'exam.results_finalized' } })).length).toBe(4);
+      // One message for each student whose results are all final (the overall result), not one for every subject.
+      expect((await prisma.notificationEvent.findMany({ where: { type: 'exam.results_approved' } })).length).toBe(0);
+      expect(await prisma.notificationEvent.count({ where: { type: 'exam.results_finalized' } })).toBe(await prisma.examOverallResult.count());
     });
 
     it('stops a finalized result changing in any other way, in the API and in the database', async () => {
@@ -558,8 +558,8 @@ describe('Examinations, grading and results', () => {
       await step(w, other, x, 'calculate').expect(200);
       const draftRow = (await batch(w, other, x)).results[0];
       expect((await w.approver.client.post(`${w.base}/exams/results/${draftRow.id}/corrections`).send({ componentId: ids(other).ex, state: 'ENTERED', score: 10, reason: 'Not final yet' }).expect(409)).body.code).toBe('RESULT_NOT_FINALIZED');
-      // Announced for notification, with the change that caused it.
-      expect(await prisma.notificationEvent.findMany({ where: { type: 'exam.result_corrected' } })).toHaveLength(1);
+      // A correction sends no message.
+      expect(await prisma.notificationEvent.findMany({ where: { type: 'exam.result_corrected' } })).toHaveLength(0);
     });
   });
 

@@ -1,3 +1,4 @@
+import { holdAccessGrantForAccount } from '../access/access-grant-lock.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -86,6 +87,7 @@ export class AccountService {
       const account = await this.consume(tx, found.id, token, 'PASSWORD_RESET');
       const now = new Date();
       // Using a link sent to the address proves control of it.
+      await holdAccessGrantForAccount(tx, account.id);
       await tx.user.update({ where: { id: account.id }, data: { passwordHash, emailVerifiedAt: account.emailVerifiedAt ?? now } });
       await this.supersede(tx, account.id);
       const revoked = await this.sessions.revokeAllForUser(account.id, 'PASSWORD_RESET', tx);
@@ -132,6 +134,7 @@ export class AccountService {
       const found = await this.usable(tx, token, 'EMAIL_VERIFICATION');
       if (found.userId !== userId) throw badLink();
       const account = await this.consume(tx, found.id, token, 'EMAIL_VERIFICATION');
+      await holdAccessGrantForAccount(tx, account.id);
       await tx.user.update({ where: { id: account.id }, data: { emailVerifiedAt: new Date() } });
       await this.audit.record({ type: 'EMAIL_VERIFIED', userId: account.id, actorUserId: account.id }, tx);
     });

@@ -5,7 +5,6 @@ import { conflict, invalid, notFound, toDate } from '../school-config/config-sup
 import { EnrollmentsService, OUTCOMES } from './enrollments.service.js';
 import type { Outcome, ProgressionInput } from './student-schemas.js';
 import { nameOf, StudentSupport } from './student-support.js';
-import { announce } from '../notifications/announce.js';
 import { schoolDate } from '../school-config/business-date.js';
 
 /**
@@ -164,10 +163,6 @@ export class ProgressionService {
           if ((await this.enrollments.finish(tx, schoolId, actorUserId, { ...e, enrolledOn: e.enrolledOn }, d.outcome as Outcome, { endedOn: effective, batchId: batch.id, note: d.note })).studentChanged) statusChanges++;
         }
       }
-      await announce(tx, input.decisions.map((d) => {
-        const studentId = byId.get(d.enrollmentId)!.studentId;
-        return { schoolId, type: 'student.progression_completed' as const, dedupeKey: `student.progression:${batch.id}:${studentId}`, actorUserId, studentId, vars: { academic_year: sourceYear.name } };
-      }));
       await this.s.record(tx, 'STUDENT_PROGRESSION', schoolId, actorUserId, {
         action: 'progressed', batchId: batch.id, sourceYear: sourceYear.name, sourceYearId: sourceYear.id, sourceUnitId: input.sourceUnitId ?? null,
         targetYear: targetYear?.name ?? null, students: input.decisions.length, outcomes: counts as Prisma.InputJsonObject, studentStatusChanges: statusChanges,

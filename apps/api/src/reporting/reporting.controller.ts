@@ -7,6 +7,7 @@ import { SchoolPermissions } from '../access/permissions/index.js';
 import type { SchoolContext } from '../access/school-context.js';
 import { DashboardService } from './dashboard.service.js';
 import { reportFilters } from './filters.js';
+import { ProcurementDashboardService } from './procurement-dashboard.service.js';
 import { ReportExportsService } from './report-exports.service.js';
 import { ReportingService } from './reporting.service.js';
 
@@ -28,7 +29,15 @@ export class ReportingController {
     private readonly reporting: ReportingService,
     private readonly dashboard: DashboardService,
     private readonly exports: ReportExportsService,
+    private readonly procurement: ProcurementDashboardService,
   ) {}
+
+  /** Which requests it covers is decided by what the person may see of them. */
+  @RequireSchoolPermission(SchoolPermissions.PROFILE_READ)
+  @Get('procurement/dashboard')
+  procurementOverview(@CurrentSchool() ctx: SchoolContext, @Query({ schema: reportFilters }) q: z.infer<typeof reportFilters>) {
+    return this.procurement.get(ctx, q);
+  }
 
   @RequireSchoolPermission(SchoolPermissions.PROFILE_READ)
   @Get('dashboard')

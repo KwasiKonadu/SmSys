@@ -128,7 +128,7 @@ export class DeliveryService {
     return { ...result, hint: maskDestination(to) };
   }
 
-  /** Why this delivery is no longer permitted, or null. Mandatory notices pass preferences and suspension only. */
+  /** Why this delivery is no longer permitted, or null. Mandatory notices pass suspension only. */
   private async refusal(delivery: Claimed) {
     const n = delivery.notification;
     const event = await this.prisma.notificationEvent.findUniqueOrThrow({ where: { id: n.eventId } });
@@ -137,15 +137,8 @@ export class DeliveryService {
     const payload = event.payload as unknown as Payload;
     const withdrawn = await this.eligibility.withdrawn(this.prisma, n.schoolId, n.eventType, definition, payload);
     if (withdrawn) return withdrawn;
-    const plan = await this.eligibility.plan(this.prisma, n.schoolId, n.eventType, definition);
-    if (!plan?.channels.includes(delivery.channel)) return 'RULE_CHANGED';
-    const current = await this.eligibility.recipients(this.prisma, n.schoolId, definition, payload, plan.audiences, n.recipientRefId);
+    const current = await this.eligibility.recipients(this.prisma, n.schoolId, payload, this.eligibility.plan(definition).audiences, n.recipientRefId);
     if (!current.some((r) => r.type === n.recipientType)) return 'NOT_ELIGIBLE';
-    if (!definition.mandatory && n.recipientUserId) {
-      const preferences = await this.prisma.notificationPreference.findMany({ where: { schoolId: n.schoolId, userId: n.recipientUserId, channel: delivery.channel, category: { in: [definition.category, '*'] } } });
-      const chosen = preferences.find((p) => p.category === definition.category) ?? preferences[0];
-      if (chosen && !chosen.enabled) return 'PREFERENCE_OFF';
-    }
     return null;
   }
 

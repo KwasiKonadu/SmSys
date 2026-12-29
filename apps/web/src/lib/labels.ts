@@ -157,6 +157,10 @@ export function describeConfigEvent(event: { type: string; metadata: Record<stri
       return `Academic year ${name} ${action}`;
     case "ACADEMIC_PERIOD_CHANGED":
       return `Period ${name} ${action}${typeof m.academicYear === "string" ? ` (${m.academicYear})` : ""}`;
+    case "PROCUREMENT_CATALOGUE_CHANGED":
+      return `${typeof m.categoryId === "string" && !m.itemId ? "Catalogue category" : "Catalogue item"} ${name}: ${action.replace(/^(category|item) /, "")}`;
+    case "PROCUREMENT_WORKFLOW_CHANGED":
+      return `Procurement approval workflow version ${typeof m.version === "number" ? m.version : ""}: ${action}`;
     case "STRUCTURE_CHANGED":
       return `Structure: ${name} ${action}`;
     case "SUBJECT_CHANGED":

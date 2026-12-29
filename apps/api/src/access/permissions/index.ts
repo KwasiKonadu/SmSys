@@ -12,3 +12,4 @@ export * from './exams.permissions.js';
 export * from './notifications.permissions.js';
 export * from './data.permissions.js';
 export * from './reports.permissions.js';
+export * from './procurement.permissions.js';
